@@ -142,6 +142,10 @@ import labs.rtensor.music.data.FeedEntry
 import labs.rtensor.music.data.FeedSection
 import labs.rtensor.music.data.ListeningHistory
 import labs.rtensor.music.data.PlayEvent
+import labs.rtensor.music.data.LyricsTranslator
+import labs.rtensor.music.data.SyncedLyricsSource
+import labs.rtensor.music.data.LyricLine
+import labs.rtensor.music.data.TranslatedLyrics
 import labs.rtensor.music.BuildConfig
 import labs.rtensor.music.sources.MusicProvider
 import labs.rtensor.music.sources.SourceProtocol
@@ -381,6 +385,12 @@ fun SavedMusicTheme(content: @Composable () -> Unit) {
 
 internal val LocalReducedMotion = staticCompositionLocalOf { false }
 
+/** Writes lyrics in English letters: (track id, text). Provided by the app; the default does nothing. */
+internal val LocalLyricsTranslate = staticCompositionLocalOf<suspend (String, String) -> TranslatedLyrics?> { { _, _ -> null } }
+
+/** Time-synced lyrics for a song: (track). Provided by the app; the default has none. */
+internal val LocalSyncedLyrics = staticCompositionLocalOf<suspend (Track) -> List<LyricLine>> { { emptyList() } }
+
 @Composable
 private fun LazyItemScope.motionModifier(): Modifier = if (LocalReducedMotion.current) Modifier else Modifier.animateItem()
 
@@ -411,6 +421,8 @@ fun MusicApp(
     onCheckUpdates: () -> Unit = {}, onDownloadUpdate: () -> Unit = {}, onInstallUpdate: () -> Unit = {},
     onAutoplay: (Boolean) -> Unit = {}, onTrackHistory: (Boolean) -> Unit = {}, onRemovePlay: (PlayEvent) -> Unit = {}, onRefreshForYou: () -> Unit = {},
     onRetryRadio: () -> Unit = {}, onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics? = { null },
+    onTranslateLyrics: suspend (String, String) -> labs.rtensor.music.data.TranslatedLyrics? = { _, _ -> null },
+    onSyncedLyrics: suspend (Track) -> List<labs.rtensor.music.data.LyricLine> = { emptyList() },
     onProcessing: (Boolean) -> Unit = {},
     playbackPosition: StateFlow<Long>? = null,
     audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>? = null,
@@ -501,6 +513,8 @@ fun MusicApp(
     val tones = remember(cover) { cover?.let { playerTones(it.deep) } }?.takeIf { page == "now" && state.look == LookChoice.ROOM }
     CompositionLocalProvider(LocalReducedMotion provides reduced, LocalPlayerTones provides tones,
         LocalHomeFilterSelect provides onHomeFilter, LocalPlaySongs provides ::play,
+        LocalLyricsTranslate provides { id, text -> onTranslateLyrics(id, text) },
+        LocalSyncedLyrics provides { track -> onSyncedLyrics(track) },
         LocalFeedSectionOpen provides { section ->
             if (page != "feed-section") {
                 expandedFromExplore = page == "explore" && exploreTab != "for-you"
@@ -591,7 +605,8 @@ fun MusicApp(
                                 active = page == "explore" && !showResults) {
                                 PersonalScreen(state, ::focusSearch, ::play, onToggle, ::openEntry, { onRefreshFeed(); onRefreshForYou() }, onMoreFeed, onConnect,
                                     onOpenPlayer = { navigate("now") }, audioLevels = audioLevels, metering = metering, listState = explorePersonalScroll,
-                                    active = page == "explore" && exploreTab == "for-you" && !showResults, recommendations = homeRecommendations)
+                                    active = page == "explore" && exploreTab == "for-you" && !showResults, recommendations = homeRecommendations,
+                                    onLyrics = { track -> onLyrics(track) }, onTranslateLyrics = { id, text -> onTranslateLyrics(id, text) }, onSyncedLyrics = { track -> onSyncedLyrics(track) })
                             }
                             "library" -> LibraryScreen(state, ::play, onSave, ::focusSearch, onRemovePlay)
                             "now" -> NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering, ::goBack, cover)
@@ -637,7 +652,8 @@ fun MusicApp(
                                     PersonalScreen(state, ::focusSearch, ::play, onToggle, ::openEntry,
                                         { onRefreshFeed(); onRefreshForYou() }, onMoreFeed, onConnect,
                                         listState = homeScroll, active = page == "home" && !showResults,
-                                        recommendations = homeRecommendationGroups(state))
+                                        recommendations = homeRecommendationGroups(state),
+                                        onLyrics = { track -> onLyrics(track) }, onTranslateLyrics = { id, text -> onTranslateLyrics(id, text) }, onSyncedLyrics = { track -> onSyncedLyrics(track) })
                                 } else {
                                     ProviderHome(state.copy(feed = state.feed + state.feedContinuations), ::openEntry,
                                         onRefreshFeed, onMoreFeed, listState = homeScroll, active = page == "home" && !showResults)
@@ -963,7 +979,10 @@ internal class MeteringClaims {
 private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Track, List<Track>) -> Unit, onToggle: () -> Unit,
     onEntry: (FeedEntry) -> Unit, onRefresh: () -> Unit, onMore: () -> Unit, onConnect: () -> Unit,
     onOpenPlayer: () -> Unit = {}, audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>? = null, metering: MeteringClaims? = null, listState: LazyListState = rememberLazyListState(), active: Boolean = true,
-    recommendations: HomeRecommendationGroups = homeRecommendationGroups(state)) {
+    recommendations: HomeRecommendationGroups = homeRecommendationGroups(state),
+    onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics? = { null },
+    onTranslateLyrics: suspend (String, String) -> labs.rtensor.music.data.TranslatedLyrics? = { _, _ -> null },
+    onSyncedLyrics: suspend (Track) -> List<labs.rtensor.music.data.LyricLine> = { emptyList() }) {
     // The YouTube videos source's non-Music chips get a YouTube-style video feed; the Music chip
     // keeps the YouTube Music shelves below, like the YouTube Music source.
     if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO &&
