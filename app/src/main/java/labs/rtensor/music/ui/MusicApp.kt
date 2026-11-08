@@ -2174,160 +2174,154 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     val position = if (pending) 0 else state.positionMs
     val queueIndex = state.queueIndex
     val hasNext = queueIndex >= 0 && queueIndex < state.queue.lastIndex
-    // Same rule as the mini player: buffering never locks the transport, so a stalled song can
-    // still be paused or skipped here. Only finding audio (resolving) holds Play/Pause back.
     val canSkip = !pending
     val upcoming = if (queueIndex >= 0) state.queue.withIndex().drop(queueIndex + 1) else emptyList()
     val scheme = MaterialTheme.colorScheme
     val look = LocalLook.current
     val tones = LocalPlayerTones.current
-    val ground = when {
-        tones != null -> Modifier.background(tones.top)
-        else -> Modifier.background(scheme.background)
-    }
-    // "Swipe down to minimise" descends the whole player and fades it with it (like iOS), not
-    // just the cover card, so the controls sink as one piece instead of snapping away.
-    val lift = remember { mutableFloatStateOf(0f) }
-    // The cover tone for the contents: Apple's tint on Apple, Room's room tone on Room (null
-    // leaves the page's own look alone).
-    CompositionLocalProvider(LocalPlayerTones provides tones) {
-    OnPlayerTones(ground) {
+    // The cover's deep tone tints the whole screen — Apple Music lets the artwork fill the page,
+    // never black, always a warm dark shade taken from the cover itself.
+    val playerTone = cover?.deep
+        ?: (if (tones != null) tones.top else scheme.background)
     val saved = state.saved.any { it.libraryKey() == track.libraryKey() }
-    BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
-        translationY = lift.floatValue
-        // Fade over the same travel, so the player is gone by the time it reaches the bottom.
-        alpha = 1f - (lift.floatValue / (size.height.toFloat() * 1.05f)).coerceIn(0f, 1f)
-    }) {
-        val screenHeight = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        // The cover fills the width between the gutters, sized to leave the title, meter and
-        // controls in view. Classic keeps its smaller 0.3.32 cover.
-        val gutter = 20.dp
-        val coverSize = when (look.choice) {
-            LookChoice.CLASSIC -> (maxHeight * .31f).coerceIn(150.dp, 250.dp)
-            LookChoice.SOFT, LookChoice.ROOM -> minOf(maxWidth - 40.dp, maxHeight * .37f).coerceAtLeast(150.dp)
-            LookChoice.HUM -> minOf(maxWidth - 40.dp, maxHeight * .30f).coerceAtLeast(150.dp)
+    val queueScroll = rememberLazyListState()
+    // Swipe down to minimise: the whole player sinks as one piece.
+    val lift = remember { mutableFloatStateOf(0f) }
+    CompositionLocalProvider(LocalPlayerTones provides tones) {
+    val scope = rememberCoroutineScope()
+    BoxWithConstraints(Modifier.fillMaxSize()
+        .background(playerTone)
+        .graphicsLayer {
+            translationY = lift.floatValue
+            alpha = 1f - (lift.floatValue / (size.height.toFloat() * 1.05f)).coerceIn(0f, 1f)
         }
-        // The queue continues right under the controls, so scrolling down shows what plays next.
-        // Hum pins the player: only the queue below it scrolls, so the cover and controls never move.
-        val playerTail: @Composable () -> Unit = {
-                    RouteLabel(state.routeLabel)
-                    if (showsAudioComparison(state)) {
-                        when (look.choice) {
-                            LookChoice.CLASSIC -> ClassicAudioComparison(state, onProcessing)
-                            LookChoice.SOFT -> AudioComparison(state, onProcessing)
-                            LookChoice.ROOM, LookChoice.HUM -> AudioComparison(state, onProcessing)
-                        }
-                    }
-                    if (state.developerOptions) ChannelMonitor(state.audioProcessing.report, playing && !loading, track.id, audioLevels) { metering.claim("monitor", it) }
-                    LyricsPanel(track, onLyrics, reduced, Modifier.padding(top = 16.dp))
-                    Spacer(Modifier.height(30.dp))
-                    Row(Modifier.fillMaxWidth().signalRule(bottom = true).padding(bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
-                        when (look.choice) {
-                            LookChoice.CLASSIC -> Text("Up next", style = DisplayStyle, fontSize = 24.sp, modifier = Modifier.weight(1f).semantics { heading() })
-                            LookChoice.SOFT -> Text("Up next", fontSize = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = (-.5).sp, modifier = Modifier.weight(1f).semantics { heading() })
-                            LookChoice.ROOM, LookChoice.HUM -> PosterText("Up next", SectionStyle, Modifier.weight(1f), heading = true)
-                        }
-                        if (upcoming.isNotEmpty()) Text(if (look.classic) "${upcoming.size} ${if (upcoming.size == 1) "SONG" else "SONGS"}"
-                            else "${upcoming.size} ${if (upcoming.size == 1) "song" else "songs"}",
-                            style = if (look.soft) TextStyle(fontSize = 12.sp) else MonoSmall, color = scheme.onSurfaceVariant)
-                    }
-        }
-        val playerBlock: @Composable () -> Unit = {
-                Column(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Box(Modifier.width(coverSize)) {
-                            CoverDeck(track, queueIndex, state.queue.getOrNull(queueIndex - 1), state.queue.getOrNull(queueIndex + 1), reduced,
-                                canPrevious = canSkip, canNext = canSkip && hasNext, onPrevious = onPrevious, onNext = onNext, onMinimize = onMinimize,
-                                lift = lift, screenHeight = screenHeight)
-                        }
-                    }
-                    if (look.classic) {
-                        // Classic, as in 0.3.32: the seek line under the cover, a display title, square
-                        // Previous/Next either side of one wide Play button.
-                        Spacer(Modifier.height(16.dp))
-                        PlaybackTimeline(playbackPosition, position, duration, playing, reduced, pending, null, onSeek)
-                        Spacer(Modifier.height(14.dp))
-                        NowTitle(track, reduced, saved, { onSave(track) }) { shown ->
-                            ScrollingMetadata(shown.title, DisplayStyle.copy(fontSize = 32.sp, lineHeight = 36.sp), Modifier.semantics { heading() })
-                            ScrollingMetadata(shown.artist, TextStyle(fontSize = 16.sp, lineHeight = 22.sp, color = scheme.onSurfaceVariant), Modifier.padding(top = 6.dp))
-                        }
-                        LoadingNote(state, loading, reduced, top = 8.dp)
-                        Spacer(Modifier.height(12.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            LabelledControl("Previous", Glyph.Previous, onPrevious, enabled = canSkip)
-                            WidePlayButton(if (loading) 0 else if (playing) 1 else 2, enabled = !state.resolving, reduced = reduced, onClick = onToggle, modifier = Modifier.weight(1f))
-                            LabelledControl("Next", Glyph.Next, onNext, enabled = canSkip && hasNext)
+        .pointerInput(Unit) {
+            val tracker = VelocityTracker()
+            var travelY = 0f
+            detectDragGestures(
+                onDragStart = { tracker.resetTracking(); travelY = 0f; lift.floatValue = 0f },
+                onDragEnd = {
+                    val velocity = tracker.calculateVelocity().y
+                    val minimize = lift.floatValue > 110f || (velocity > 700f && lift.floatValue > 0f)
+                    if (minimize) {
+                        scope.launch {
+                            animate(lift.floatValue, 3000f, animationSpec = tween(220, easing = EmphasizedAccelerate)) { v, _ -> lift.floatValue = v }
+                            onMinimize()
                         }
                     } else {
-                        Spacer(Modifier.height(20.dp))
-                        // The title rises into place from below while the old one lifts away: a different
-                        // motion from the cover so the two never look like one sliding block.
-                        // A poster title (two lines at most, smaller when it needs to be), then the
-                        // artist with the codec badge.
-                        val badge = audioBadge(state.routeLabel)
-                        NowTitle(track, reduced, saved, { onSave(track) }) { shown ->
-                            PosterTitle(shown.title)
-                            ArtistLine(shown.artist, badge)
-                        }
-                        // The small level meter: shown only while live levels move it. Its line is always
-                        // reserved, so nothing moves when it appears.
-                        val report = state.audioProcessing.report
-                        val meterLive = playing && !loading && !reduced && state.developerOptions && audioLevels != null
-                        if (state.developerOptions) LiveMetering("meter", meterLive, metering)
-                        val frame = audioLevels?.collectAsStateWithLifecycle()
-                        val bars = markOn(LocalAccent.current.accent, scheme.background, scheme.onBackground)
-                        Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(16.dp)) {
-                            // Drawn only while it moves; a still meter reads as broken. The line stays reserved.
-                            if (report != null && meterLive) LevelMeter(report, frame, meterLive, bars, Modifier.testTag("level-meter"))
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        PlaybackTimeline(playbackPosition, position, duration, playing, reduced, pending, null, onSeek)
-                        LoadingNote(state, loading, reduced, top = 4.dp)
-                        Spacer(Modifier.height(6.dp))
-                        // Symmetric transport keeps Play/Pause on the screen centre.
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                            TransportButton("Previous", Glyph.Previous, onPrevious, enabled = canSkip)
-                            PlayButton(if (loading) 0 else if (playing) 1 else 2, enabled = !state.resolving, reduced = reduced, onClick = onToggle)
-                            TransportButton("Next", Glyph.Next, onNext, enabled = canSkip && hasNext)
+                        scope.launch {
+                            animate(lift.floatValue, 0f, animationSpec = tween(if (reduced) 0 else SwapMs, easing = EmphasizedDecelerate)) { v, _ -> lift.floatValue = v }
                         }
                     }
-                    if (!look.hum) playerTail()
-                }
-        }
-        val queueItems: LazyListScope.() -> Unit = {
-            items(upcoming, key = { (index, item) -> "q$index:${item.id}" }) { (index, item) ->
-                TrackRow(item, false, false, { onSkipTo(index) }, null, motionModifier(), SongMenuTarget(item, queueIndex = index))
-            }
-            item(key = "save-queue") {
-                val menus = LocalSongMenus.current
-                TextButton(onClick = { menus?.create?.invoke(state.queue) }, enabled = state.queue.isNotEmpty() && !state.playlistBusy) { Text("Save queue as playlist") }
-            }
-            item(key = "queue-end") {
-                Column {
-                    HorizontalDivider(color = scheme.outline, thickness = .5.dp)
-                    Text(when {
-                        !state.autoplay -> "The queue ends here. Turn on Autoplay radio in Settings to keep going."
-                        state.radioLoading -> "Getting recommendations…"
-                        state.radioError != null -> state.radioError
-                        track.source == labs.rtensor.music.data.Source.LOCAL -> "Local recording · choose another song or add recordings to the queue."
-                        else -> "Recommendations continue after this queue."
-                    },
-                        fontSize = 12.sp, lineHeight = 18.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp))
-                    if (state.autoplay && state.radioError != null) TextButton(onClick = onRetryRadio) { Text("Retry recommendations") }
+                },
+                onDragCancel = {
+                    scope.launch {
+                        animate(lift.floatValue, 0f, animationSpec = tween(if (reduced) 0 else SwapMs, easing = EmphasizedDecelerate)) { v, _ -> lift.floatValue = v }
+                    }
+                },
+            ) { change, drag ->
+                tracker.addPosition(change.uptimeMillis, change.position)
+                travelY += drag.y
+                if (travelY > 4f) {
+                    change.consume()
+                    lift.floatValue = (lift.floatValue + drag.y).coerceAtLeast(0f)
                 }
             }
-        }
-        if (look.hum) Column(Modifier.fillMaxSize().padding(start = gutter, end = gutter, top = 10.dp)) {
-            playerBlock()
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 32.dp)) {
-                item(key = "player-tail") { Column { playerTail() } }
-                queueItems()
+        }) {
+        val screenHeight = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        // 1. Cover art fills the entire background — the artwork IS the page.
+        Artwork(track, Modifier.fillMaxSize())
+        // 2. Dark translucent overlay so text reads against any cover — warm, never black.
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)))
+        // 3. Controls float over the background.
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Spacer(Modifier.width(4.dp))
+                val accent = LocalAccent.current
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Spacer(Modifier.width(4.dp))
+                    IconButton(onClick = { onSave(track) }, modifier = Modifier.size(48.dp).clip(CircleShape)) {
+                        Icon(if (saved) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null, Modifier.size(24.dp),
+                            tint = if (saved) accent.accent else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    SongMoreButton(track)
+                }
             }
-        } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = gutter, end = gutter, top = 10.dp, bottom = 32.dp)) {
-            item(key = "player") { playerBlock() }
-            queueItems()
+            Spacer(Modifier.height(40.dp))
+            val badge = audioBadge(state.routeLabel)
+            NowTitle(track, reduced, saved, { onSave(track) }) { shown ->
+                PosterTitle(shown.title)
+                ArtistLine(shown.artist, badge)
+            }
+            Spacer(Modifier.height(40.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                TransportButton("Previous", Glyph.Previous, onPrevious, enabled = canSkip)
+                PlayButton(if (loading) 0 else if (playing) 1 else 2, enabled = !state.resolving, reduced = reduced, onClick = onToggle)
+                TransportButton("Next", Glyph.Next, onNext, enabled = canSkip && hasNext)
+            }
+            Spacer(Modifier.height(24.dp))
+            PlaybackTimeline(playbackPosition, position, duration, playing, reduced, pending, badge, onSeek)
+            LoadingNote(state, loading, reduced, top = 4.dp)
+            Spacer(Modifier.height(16.dp))
+            val report = state.audioProcessing.report
+            val meterLive = playing && !loading && !reduced && state.developerOptions && audioLevels != null
+            if (state.developerOptions) LiveMetering("meter", meterLive, metering)
+            val frame = audioLevels?.collectAsStateWithLifecycle()
+            val bars = markOn(LocalAccent.current.accent, scheme.background, scheme.onBackground)
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(16.dp)) {
+                if (report != null && meterLive) LevelMeter(report, frame, meterLive, bars, Modifier.testTag("level-meter"))
+            }
+            Spacer(Modifier.height(12.dp))
+            // Scrolling tail: route label, audio comparison, lyrics, queue.
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = queueScroll, contentPadding = PaddingValues(bottom = 32.dp)) {
+                item(key = "tail") {
+                    Column(Modifier.fillMaxWidth()) {
+                        RouteLabel(state.routeLabel)
+                        if (showsAudioComparison(state)) {
+                            when (look.choice) {
+                                LookChoice.CLASSIC -> ClassicAudioComparison(state, onProcessing)
+                                LookChoice.SOFT -> AudioComparison(state, onProcessing)
+                                LookChoice.ROOM, LookChoice.HUM -> AudioComparison(state, onProcessing)
+                            }
+                        }
+                        if (state.developerOptions) ChannelMonitor(state.audioProcessing.report, playing && !loading, track.id, audioLevels) { metering.claim("monitor", it) }
+                        LyricsPanel(track, onLyrics, reduced, Modifier.padding(top = 16.dp))
+                        Spacer(Modifier.height(30.dp))
+                        Row(Modifier.fillMaxWidth().signalRule(bottom = true).padding(bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+                            when (look.choice) {
+                                LookChoice.CLASSIC -> Text("Up next", style = DisplayStyle, fontSize = 24.sp, modifier = Modifier.weight(1f).semantics { heading() })
+                                LookChoice.SOFT -> Text("Up next", fontSize = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = (-.5).sp, modifier = Modifier.weight(1f).semantics { heading() })
+                                LookChoice.ROOM, LookChoice.HUM -> PosterText("Up next", SectionStyle, Modifier.weight(1f), heading = true)
+                            }
+                            if (upcoming.isNotEmpty()) Text(if (look.classic) "${upcoming.size} ${if (upcoming.size == 1) "SONG" else "SONGS"}"
+                                else "${upcoming.size} ${if (upcoming.size == 1) "song" else "songs"}",
+                                style = if (look.soft) TextStyle(fontSize = 12.sp) else MonoSmall, color = scheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                items(upcoming, key = { (index, item) -> "q$index:${item.id}" }) { (index, item) ->
+                    TrackRow(item, false, false, { onSkipTo(index) }, null, motionModifier(), SongMenuTarget(item, queueIndex = index))
+                }
+                item(key = "save-queue") {
+                    val menus = LocalSongMenus.current
+                    TextButton(onClick = { menus?.create?.invoke(state.queue) }, enabled = state.queue.isNotEmpty() && !state.playlistBusy) { Text("Save queue as playlist") }
+                }
+                item(key = "queue-end") {
+                    Column {
+                        HorizontalDivider(color = scheme.outline, thickness = .5.dp)
+                        Text(when {
+                            !state.autoplay -> "The queue ends here. Turn on Autoplay radio in Settings to keep going."
+                            state.radioLoading -> "Getting recommendations…"
+                            state.radioError != null -> state.radioError
+                            track.source == labs.rtensor.music.data.Source.LOCAL -> "Local recording · choose another song or add recordings to the queue."
+                            else -> "Recommendations continue after this queue."
+                        },
+                            fontSize = 12.sp, lineHeight = 18.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp))
+                        if (state.autoplay && state.radioError != null) TextButton(onClick = onRetryRadio) { Text("Retry recommendations") }
+                    }
+                }
+            }
         }
-    }
     }
     }
 }
