@@ -73,7 +73,6 @@ import androidx.compose.ui.unit.sp
 import labs.rtensor.music.MusicState
 import labs.rtensor.music.R
 import labs.rtensor.music.data.ListeningHistory
-import labs.rtensor.music.data.Recommender
 import labs.rtensor.music.data.Source
 import labs.rtensor.music.data.Track
 import labs.rtensor.music.recommendations.RecommendationEngine
@@ -124,27 +123,26 @@ private fun artistsLine(tracks: List<Track>): String {
     }
 }
 
-/** Your most played artists, for one-tap access from Home. */
-internal fun speedDialArtists(state: MusicState): List<Track> {
-    val affinity = Recommender.artistAffinity(state.playEvents)
-    val byArtist = state.playEvents.groupBy { ListeningHistory.artists(it.track.artist).firstOrNull() ?: it.track.artist }
-    val ranked = byArtist.entries.mapNotNull { (artist, events) ->
-        val score = affinity.entries.firstOrNull { it.key.lowercase() == artist.lowercase() }?.value ?: 0.0
-        val track = events.maxByOrNull { it.startedAt }?.track
-        if (track == null || score <= 0) null else Triple(artist, score, track)
-    }.sortedByDescending { it.second }
-    return ranked.take(6).map { it.third }
+/** Recommended songs to play right now — Speed dial picks from "For you" and recent feed. */
+internal fun speedDialSongs(state: MusicState): List<Track> {
+    val alreadyShown = (state.history + state.saved).mapTo(HashSet()) { it.libraryKey() }
+    val candidates = mutableListOf<Track>()
+    candidates.addAll(state.forYou.filter { it.source != Source.LOCAL && !alreadyShown.contains(it.libraryKey()) })
+    candidates.addAll(feedSongs(state.feed).filter { !alreadyShown.contains(it.libraryKey()) })
+    return candidates.distinctBy { it.libraryKey() }.take(6)
 }
 
-/** Saved songs you used to play but haven't touched in over 30 days. */
+/** Songs from your listening history you haven't played in over 30 days. */
 internal fun forgottenFavorites(state: MusicState, now: Long = System.currentTimeMillis()): List<Track> {
     val thirtyDays = 30L * ListeningHistory.DAY
     val lastPlayed = state.playEvents.groupBy { it.track.libraryKey() }
         .mapValues { (_, events) -> events.maxOf { it.startedAt } }
-    return state.saved.filter { track ->
-        val key = track.libraryKey()
-        (lastPlayed[key] ?: 0L) > 0 && now - lastPlayed[key]!! > thirtyDays
-    }.distinctBy { it.libraryKey() }.take(8)
+    return state.playEvents.map { it.track }
+        .filter { track ->
+            val key = track.libraryKey()
+            (lastPlayed[key] ?: 0L) > 0 && now - lastPlayed[key]!! > thirtyDays
+        }
+        .distinctBy { it.libraryKey() }.take(8)
 }
 
 /**

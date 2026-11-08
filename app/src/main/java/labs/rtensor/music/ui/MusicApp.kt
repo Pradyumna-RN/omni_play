@@ -1115,7 +1115,7 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
             }
         }
         // Speed dial: large cover tiles like YouTube Music, one tap plays.
-        val speedDial = speedDialArtists(state)
+        val speedDial = speedDialSongs(state)
         if (speedDial.isNotEmpty()) {
             item(key = "speed-dial") {
                 Column(Modifier.fillMaxWidth().padding(top = if (look.classic) 20.dp else 16.dp, bottom = if (look.classic) 20.dp else 16.dp)) {
