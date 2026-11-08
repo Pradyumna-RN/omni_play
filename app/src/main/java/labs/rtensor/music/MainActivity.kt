@@ -203,6 +203,11 @@ class MainActivity : ComponentActivity() {
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { null }
         }
+        if (url == null) {
+            model.googleSelectionEnded("Google did not issue a web sign-in ticket. Retry, or use YouTube sign-in below.")
+            model.cancelAccountConnection()
+            return
+        }
         openYouTubeBrowser(url)
     }
     private fun connectYouTube() {
