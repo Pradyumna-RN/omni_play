@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import labs.rtensor.music.MusicState
 import labs.rtensor.music.R
+import labs.rtensor.music.data.ListeningHistory
+import labs.rtensor.music.data.Recommender
 import labs.rtensor.music.data.Source
 import labs.rtensor.music.data.Track
 import labs.rtensor.music.recommendations.RecommendationEngine
@@ -120,6 +122,29 @@ private fun artistsLine(tracks: List<Track>): String {
         names.size <= 2 -> names.joinToString(" & ")
         else -> "${names.take(2).joinToString(", ")} and more"
     }
+}
+
+/** Your most played artists, for one-tap access from Home. */
+internal fun speedDialArtists(state: MusicState): List<Track> {
+    val affinity = Recommender.artistAffinity(state.playEvents)
+    val byArtist = state.playEvents.groupBy { ListeningHistory.artists(it.track.artist).firstOrNull() ?: it.track.artist }
+    val ranked = byArtist.entries.mapNotNull { (artist, events) ->
+        val score = affinity.entries.firstOrNull { it.key.lowercase() == artist.lowercase() }?.value ?: 0.0
+        val track = events.maxByOrNull { it.startedAt }?.track
+        if (track == null || score <= 0) null else Triple(artist, score, track)
+    }.sortedByDescending { it.second }
+    return ranked.take(6).map { it.third }
+}
+
+/** Saved songs you used to play but haven't touched in over 30 days. */
+internal fun forgottenFavorites(state: MusicState, now: Long = System.currentTimeMillis()): List<Track> {
+    val thirtyDays = 30L * ListeningHistory.DAY
+    val lastPlayed = state.playEvents.groupBy { it.track.libraryKey() }
+        .mapValues { (_, events) -> events.maxOf { it.startedAt } }
+    return state.saved.filter { track ->
+        val key = track.libraryKey()
+        (lastPlayed[key] ?: 0L) > 0 && now - lastPlayed[key]!! > thirtyDays
+    }.distinctBy { it.libraryKey() }.take(8)
 }
 
 /**

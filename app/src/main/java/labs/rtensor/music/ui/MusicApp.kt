@@ -1114,8 +1114,59 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
                 }
             }
         }
+        // Speed dial: your most played artists for one-tap access.
+        val speedDial = speedDialArtists(state)
+        if (speedDial.isNotEmpty()) {
+            item(key = "speed-dial") {
+                Column(Modifier.fillMaxWidth().padding(vertical = if (look.classic) 20.dp else 16.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = if (look.classic) 0.dp else 4.dp)) {
+                        Text("Speed dial", Modifier.padding(bottom = 8.dp).clearAndSetSemantics { text = AnnotatedString("Speed dial"); heading() },
+                            fontSize = 17.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onBackground)
+                    }
+                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        itemsIndexed(speedDial, key = { _, t -> "speed:$t" }) { _, track ->
+                            Column(Modifier.width(72.dp).songClickable(track, onClick = { onPlay(track, listOf(track)) })
+                                .semantics { contentDescription = track.artist }) {
+                                Box(Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                                    Artwork(track, Modifier.fillMaxSize().clip(CircleShape), size = 64.dp)
+                                }
+                                Text(track.artist, Modifier.padding(top = 6.dp), fontSize = 12.sp, lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onBackground)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // Home shelves (ui/HomeShelves.kt): "Next up for you", "Play it again" and "Your mixes".
         homeShelves(state, recommendations.fromListening, topArtists, onPlay)
+        // Forgotten favorites: saved songs you haven't played in over 30 days.
+        val forgotten = forgottenFavorites(state)
+        if (forgotten.isNotEmpty()) {
+            item(key = "forgotten-favorites") {
+                val scheme = MaterialTheme.colorScheme
+                Column(Modifier.fillMaxWidth().padding(vertical = if (look.classic) 20.dp else 16.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        SectionTitle("Forgotten favorites", Modifier.weight(1f))
+                        Text("You used to play these a lot", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(onClick = { onPlay(forgotten.first(), forgotten) }, shape = ButtonShape,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Text("Play all", fontSize = 14.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Column(Modifier.fillMaxWidth()) {
+                        forgotten.forEach { track ->
+                            TrackRow(track, state.saved.any { it.libraryKey() == track.libraryKey() },
+                                state.current?.libraryKey() == track.libraryKey(),
+                                { onPlay(track, listOf(track)) }, null, Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(4.dp))
+                        }
+                    }
+                }
+            }
+        }
         if (unheard.isNotEmpty()) item(key = "unheard") {
             Column(motionModifier().padding(top = 20.dp).fillMaxWidth()) {
                 SectionTitle(if (state.trackHistory) "New to your ears" else "Discover more")
