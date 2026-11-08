@@ -434,6 +434,8 @@ fun MusicApp(
     onMetering: (Boolean) -> Unit = {},
     onDeveloperOptions: (Boolean) -> Unit = {},
     onRecommendationEngine: (labs.rtensor.music.recommendations.RecommendationEngine) -> Unit = {},
+    onSmartDownloads: (Boolean) -> Unit = {},
+    onSmartDownloadsRange: (Int, Int) -> Unit = { _, _ -> },
     onConnectSpotify: () -> Unit = {}, onDisconnectSpotify: () -> Unit = {},
     onMoreCollection: () -> Unit = {},
     songActions: SongActionCallbacks = SongActionCallbacks(),
@@ -654,7 +656,8 @@ fun MusicApp(
                                 onConnect, onWebSignIn, onDisconnect, onCancelConnect, onGoogleSignIn, onGoogleSignOut, onCancelGoogle, onCheckUpdates, onDownloadUpdate, onInstallUpdate,
                                 onAutoplay, onTrackHistory, onConnectSource, onRemoveSource, onConnectTidal, onDisconnectTidal, onCancelTidal,
                                 onConnectApple, onNativeApple, onDisconnectApple, onCancelApple, onDeveloperOptions,
-                                onRecommendationEngine, onConnectSpotify, onDisconnectSpotify)
+                                onRecommendationEngine, onConnectSpotify, onDisconnectSpotify,
+                                onSmartDownloads, onSmartDownloadsRange)
                             // The YouTube videos source's non-Music chips are YouTube's own video feed:
                             // one continuous column of video cards. The Music chip keeps the YouTube
                             // Music home UI (shelves), matching the YouTube Music source — via
@@ -2957,7 +2960,9 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
     onConnectApple: () -> Unit, onNativeApple: () -> Unit, onDisconnectApple: () -> Unit, onCancelApple: () -> Unit,
     onDeveloperOptions: (Boolean) -> Unit,
     onRecommendationEngine: (labs.rtensor.music.recommendations.RecommendationEngine) -> Unit,
-    onConnectSpotify: () -> Unit, onDisconnectSpotify: () -> Unit) {
+    onConnectSpotify: () -> Unit, onDisconnectSpotify: () -> Unit,
+    onSmartDownloads: (Boolean) -> Unit,
+    onSmartDownloadsRange: (Int, Int) -> Unit) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var showLicences by rememberSaveable { mutableStateOf(false) }
     var showChangelog by rememberSaveable { mutableStateOf(false) }
@@ -3016,6 +3021,44 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
             CardDivider()
             SettingItem("Autoplay radio", "When the queue ends, keep playing similar songs", Glyph.Sparkle, onClick = { onAutoplay(!state.autoplay) }) {
                 Switch(checked = state.autoplay, onCheckedChange = onAutoplay, modifier = Modifier.semantics { contentDescription = "Autoplay radio" })
+            }
+            CardDivider()
+            SettingItem("Smart downloads", "Keep favourites and recommendations ready offline, between a min and max of songs",
+                Glyph.Download, onClick = { onSmartDownloads(!state.smartDownloads) }) {
+                Switch(checked = state.smartDownloads, onCheckedChange = onSmartDownloads,
+                    modifier = Modifier.semantics { contentDescription = "Smart downloads" })
+            }
+            if (state.smartDownloads) {
+                val minPick = remember(state.smartDownloadsMin) { mutableIntStateOf(state.smartDownloadsMin) }
+                val maxPick = remember(state.smartDownloadsMax) { mutableIntStateOf(state.smartDownloadsMax) }
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Keep between", fontSize = 14.sp, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { minPick.value = (minPick.value - 1).coerceAtLeast(1).coerceAtMost(maxPick.value) }) {
+                            Icon(Glyph.Remove, null, Modifier.size(24.dp), tint = scheme.onSurfaceVariant)
+                        }
+                        Text("${minPick.value}", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(32.dp))
+                        IconButton(onClick = { minPick.value = (minPick.value + 1).coerceAtMost(maxPick.value).coerceAtMost(200) }) {
+                            Icon(Glyph.Add, null, Modifier.size(24.dp), tint = scheme.onSurfaceVariant)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("and at most", fontSize = 14.sp, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { maxPick.value = (maxPick.value - 1).coerceAtLeast(minPick.value).coerceAtMost(200) }) {
+                            Icon(Glyph.Remove, null, Modifier.size(24.dp), tint = scheme.onSurfaceVariant)
+                        }
+                        Text("${maxPick.value}", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(32.dp))
+                        IconButton(onClick = { maxPick.value = (maxPick.value + 1).coerceAtLeast(minPick.value).coerceAtMost(200) }) {
+                            Icon(Glyph.Add, null, Modifier.size(24.dp), tint = scheme.onSurfaceVariant)
+                        }
+                    }
+                    Button(onClick = { onSmartDownloadsRange(minPick.value, maxPick.value) }, modifier = Modifier.fillMaxWidth(), shape = ButtonShape,
+                        enabled = minPick.value != state.smartDownloadsMin || maxPick.value != state.smartDownloadsMax) {
+                        Text("Apply range", fontSize = 14.sp)
+                    }
+                    state.smartDownloadsMessage?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)) }
+                    if (state.smartDownloadsBusy) LoadingLine(true, state.reducedMotion)
+                }
             }
 
         }

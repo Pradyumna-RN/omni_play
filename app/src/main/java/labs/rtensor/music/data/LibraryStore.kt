@@ -77,6 +77,18 @@ class LibraryStore(context: Context) {
     var recommendationEngine: labs.rtensor.music.recommendations.RecommendationEngine
         get() = labs.rtensor.music.recommendations.RecommendationEngine.parse(prefs.getString("recommendation_engine", null))
         set(value) { prefs.edit().putString("recommendation_engine", value.wire).apply() }
+    /** Download favourites and recommendations for offline listening, keeping between min and max songs on the device. */
+    var smartDownloads: Boolean
+        get() = prefs.getBoolean("smart_downloads", false)
+        set(value) { prefs.edit().putBoolean("smart_downloads", value).apply() }
+    /** Fewest songs Smart Downloads tries to keep on the device. */
+    var smartDownloadsMin: Int
+        get() = prefs.getInt("smart_downloads_min", 5)
+        set(value) { prefs.edit().putInt("smart_downloads_min", value.coerceIn(1, 200)).apply() }
+    /** Most songs Smart Downloads keeps on the device. */
+    var smartDownloadsMax: Int
+        get() = prefs.getInt("smart_downloads_max", 20)
+        set(value) { prefs.edit().putInt("smart_downloads_max", value.coerceIn(1, 200)).apply() }
 
     companion object {
         /** The phone's latest Home recommendations, so the car can show them without the UI. */

@@ -63,6 +63,7 @@ import labs.rtensor.music.playback.PlayerTransport
 import labs.rtensor.music.playback.RadioQueue
 import labs.rtensor.music.sources.*
 import labs.rtensor.music.recommendations.RecommendationEngine
+import labs.rtensor.music.ui.feedSongs
 import labs.rtensor.music.spotify.SpotifyRecommendations
 import labs.rtensor.music.spotify.SpotifyTrackMatcher
 
@@ -162,6 +163,12 @@ data class MusicState(
     /** Songs saved on this device (newest first), and progress 0..1 (-1 waiting) of those being fetched. */
     val downloads: List<labs.rtensor.music.data.DownloadedSong> = emptyList(),
     val downloading: Map<String, Float> = emptyMap(),
+    /** Smart Downloads: keep favourites and recommendations ready offline, between min and max songs. */
+    val smartDownloads: Boolean = false,
+    val smartDownloadsMin: Int = 5,
+    val smartDownloadsMax: Int = 20,
+    val smartDownloadsBusy: Boolean = false,
+    val smartDownloadsMessage: String? = null,
 ) { val downloadedKeys: Set<String> get() = downloads.mapTo(HashSet()) { it.track.libraryKey() }
     val playlistBusy: Boolean get() = playlistLoading || playlistMutating }
 
@@ -200,6 +207,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         recommendationEngine = library.recommendationEngine,
         spotifyAccount = spotify.state.value,
         autoplay = library.autoplay, trackHistory = library.trackHistory,
+        smartDownloads = library.smartDownloads,
+        smartDownloadsMin = library.smartDownloadsMin,
+        smartDownloadsMax = library.smartDownloadsMax,
         mastersSummary = if (masters.accessLost) MASTERS_ACCESS_LOST else summary(masters.entries, masters.folder != null),
         playbackSources = sources.settings.connections.value.map { it.summary() },
     ))
@@ -920,6 +930,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val mix = if (engine == RecommendationEngine.SPOTIFY) pools.flatten().distinctBy(Track::libraryKey).take(25)
                     else withContext(Dispatchers.Default) { Recommender.mix(pools, mutable.value.playEvents) }
                 if (revision == recommendationRevision) mutable.update { it.copy(forYou = mix, forYouBusy = false) }
+                if (mutable.value.smartDownloads) refreshSmartDownloads()
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (revision == recommendationRevision) mutable.update { it.copy(forYouBusy = false) } }
         }
@@ -1119,6 +1130,67 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun clearDownloads() {
         downloadsHolder.manager.cancelAll(); downloadsHolder.store.clear()
         mutable.update { it.copy(downloads = emptyList()) }
+    }
+
+    /** Turn Smart Downloads on or off. When enabled it starts filling the offline cache right away. */
+    fun smartDownloads(enabled: Boolean) {
+        library.smartDownloads = enabled
+        mutable.update { it.copy(smartDownloads = enabled) }
+        if (enabled) refreshSmartDownloads()
+    }
+
+    /** The user-chosen min/max number of songs Smart Downloads keeps offline. */
+    fun smartDownloadsRange(min: Int, max: Int) {
+        library.smartDownloadsMin = min
+        library.smartDownloadsMax = max.coerceAtLeast(library.smartDownloadsMin)
+        mutable.update { it.copy(
+            smartDownloadsMin = library.smartDownloadsMin,
+            smartDownloadsMax = library.smartDownloadsMax) }
+        if (mutable.value.smartDownloads) refreshSmartDownloads()
+    }
+
+    /**
+     * Keep between [smartDownloadsMin] and [smartDownloadsMax] favourites/recommendations downloaded.
+     * Favourites come first, then recently played, then the current recommendations. Anything already
+     * downloaded that is no longer in the smart set is removed once the cache is full.
+     */
+    private fun refreshSmartDownloads() {
+        viewModelScope.launch {
+            if (!mutable.value.smartDownloads) return@launch
+            try {
+                mutable.update { it.copy(smartDownloadsBusy = true, smartDownloadsMessage = null) }
+                val min = mutable.value.smartDownloadsMin
+                val max = mutable.value.smartDownloadsMax.coerceAtLeast(min)
+                val seen = mutableSetOf<String>()
+                val candidates = mutableListOf<Track>()
+                fun add(track: Track) {
+                    if (track.source != Source.YOUTUBE || library.isRemoved(track)) return
+                    if (!seen.add(track.libraryKey())) return
+                    candidates.add(track)
+                }
+                // Favourites first, then recently played, then recommendations.
+                mutable.value.saved.forEach { add(it) }
+                mutable.value.history.forEach { add(it) }
+                (mutable.value.forYou + feedSongs(mutable.value.feed) + mutable.value.feedMore).forEach { add(it) }
+                val smartSet = candidates.take(max)
+                val smartKeys = smartSet.map { it.libraryKey() }.toSet()
+                val downloadedKeys = mutable.value.downloadedKeys
+                val room = (max - mutable.value.downloads.size).coerceAtLeast(0)
+                val toDownload = smartSet.filter { it.libraryKey() !in downloadedKeys }.take(room)
+                if (toDownload.isNotEmpty()) download(toDownload)
+                val over = (mutable.value.downloads.size - max).coerceAtLeast(0)
+                if (over > 0) {
+                    mutable.value.downloads.filter { it.track.libraryKey() !in smartKeys }
+                        .take(over).forEach { removeDownload(it.track) }
+                }
+                mutable.update { it.copy(
+                    smartDownloadsMessage = "Smart downloads · ${mutable.value.downloads.size} of $max kept offline") }
+            } catch (e: Exception) {
+                mutable.update { it.copy(smartDownloadsMessage = "Smart downloads: ${e.message.orEmpty()}" ) }
+            } finally {
+                mutable.update { it.copy(smartDownloadsBusy = false) }
+            }
+        }
     }
 
     private suspend fun syncVideoId(track: Track): String {

@@ -104,4 +104,17 @@ internal object Glyph {
         curveTo(8f, 19f, 5f, 15.5f, 5f, 11f); lineTo(5f, 6f); close()
         moveTo(9f, 12f); lineTo(11.2f, 14.2f); lineTo(15.2f, 10f)
     }
+    /** Downward arrow into a tray: save for offline. */
+    val Download = outline("Download") {
+        moveTo(8f, 7f); lineTo(12f, 11f); lineTo(16f, 7f); moveTo(12f, 11f); lineTo(12f, 19f)
+        moveTo(6f, 16f); lineTo(6f, 19f); lineTo(18f, 19f); lineTo(18f, 16f)
+    }
+    /** Plus sign: increase. */
+    val Add = outline("Add") {
+        moveTo(12f, 5f); lineTo(12f, 19f); moveTo(5f, 12f); lineTo(19f, 12f)
+    }
+    /** Minus sign: decrease. */
+    val Remove = outline("Remove") {
+        moveTo(5f, 12f); lineTo(19f, 12f)
+    }
 }

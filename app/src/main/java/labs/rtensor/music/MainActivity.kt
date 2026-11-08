@@ -174,6 +174,8 @@ class MainActivity : ComponentActivity() {
                 audioLevels = model.audioLevels, onMetering = model::setMetering,
                 onDeveloperOptions = model::developerOptions,
                 onRecommendationEngine = model::recommendationEngine,
+                onSmartDownloads = model::smartDownloads,
+                onSmartDownloadsRange = model::smartDownloadsRange,
                 onConnectSpotify = {
                     model.beginSpotifySignIn()
                     spotifySignIn.launch(Intent(this, labs.rtensor.music.spotify.SpotifyLoginActivity::class.java))
