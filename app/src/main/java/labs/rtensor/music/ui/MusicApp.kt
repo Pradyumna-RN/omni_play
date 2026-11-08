@@ -627,7 +627,7 @@ fun MusicApp(
                                     active = page == "explore" && exploreTab == "for-you" && !showResults, recommendations = homeRecommendations,
                                     onLyrics = { track -> onLyrics(track) }, onTranslateLyrics = { id, text -> onTranslateLyrics(id, text) }, onSyncedLyrics = { track -> onSyncedLyrics(track) })
                             }
-                            "library" -> LibraryScreen(state, ::play, onSave, ::focusSearch, onRemovePlay)
+                            "library" -> LibraryScreen(state, ::play, onSave, ::focusSearch, onRemovePlay, onSmartDownloadsRange)
                             "now" -> NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering, ::goBack, cover, onLyrics = onLyrics)
                             "provider-feed", "feed-section" -> {
                                 val exploreSection = target == "feed-section" && expandedFromExplore
@@ -1870,7 +1870,8 @@ private fun SearchResults(state: MusicState, onPlay: (Track, List<Track>) -> Uni
 
 /** Saved and History side by side; swipe or tap the tabs, the highlight follows your finger. */
 @Composable
-private fun LibraryScreen(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onSave: (Track) -> Unit, onSearch: () -> Unit, onRemovePlay: (PlayEvent) -> Unit) {
+private fun LibraryScreen(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onSave: (Track) -> Unit, onSearch: () -> Unit, onRemovePlay: (PlayEvent) -> Unit,
+    onSmartDownloadsRange: (Int, Int) -> Unit) {
     val pager = rememberPagerState { 4 }
     val scope = rememberCoroutineScope()
     val reduced = state.reducedMotion
@@ -1891,7 +1892,7 @@ private fun LibraryScreen(state: MusicState, onPlay: (Track, List<Track>) -> Uni
                     0 -> SavedList(state, onPlay, onSave, onSearch)
                     1 -> HistoryList(state, onPlay, onRemovePlay)
                     2 -> PlaylistLibrary(state, onPlay, pager.currentPage == 2)
-                    else -> DownloadsList(state, onPlay)
+                    else -> DownloadsList(state, onPlay, onSmartDownloadsRange)
                 }
             }
         }
@@ -1927,7 +1928,8 @@ private fun SegmentedTabs(labels: List<String>, position: Float, onSelect: (Int)
 
 /** Songs saved on this device: they play without a connection. In-flight ones show their progress. */
 @Composable
-private fun DownloadsList(state: MusicState, onPlay: (Track, List<Track>) -> Unit) {
+private fun DownloadsList(state: MusicState, onPlay: (Track, List<Track>) -> Unit,
+    onSmartDownloadsRange: (Int, Int) -> Unit) {
     val actions = LocalSongActions.current
     val songs = remember(state.downloads) { state.downloads.map { it.track } }
     if (songs.isEmpty() && state.downloading.isEmpty()) {
@@ -1940,6 +1942,38 @@ private fun DownloadsList(state: MusicState, onPlay: (Track, List<Track>) -> Uni
             Caption(if (LocalLook.current.room) "${songs.size} saved · $megabytes MB" else "${songs.size} DOWNLOADED · $megabytes MB")
             if (songs.isNotEmpty()) Button(onClick = { onPlay(songs.first(), songs) }, shape = ButtonShape) {
                 Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(7.dp)); Text("Play all", fontSize = 12.sp)
+            }
+        }
+        if (state.smartDownloads) {
+            val minPick = remember(state.smartDownloadsMin) { mutableIntStateOf(state.smartDownloadsMin) }
+            val maxPick = remember(state.smartDownloadsMax) { mutableIntStateOf(state.smartDownloadsMax) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Keep between", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { minPick.value = (minPick.value - 1).coerceAtLeast(1).coerceAtMost(maxPick.value) }) {
+                        Icon(Glyph.Remove, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("${minPick.value}", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(32.dp))
+                    IconButton(onClick = { minPick.value = (minPick.value + 1).coerceAtMost(maxPick.value).coerceAtMost(200) }) {
+                        Icon(Glyph.Add, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("and at most", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { maxPick.value = (maxPick.value - 1).coerceAtLeast(minPick.value).coerceAtMost(200) }) {
+                        Icon(Glyph.Remove, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("${maxPick.value}", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(32.dp))
+                    IconButton(onClick = { maxPick.value = (maxPick.value + 1).coerceAtLeast(minPick.value).coerceAtMost(200) }) {
+                        Icon(Glyph.Add, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Button(onClick = { onSmartDownloadsRange(minPick.value, maxPick.value) }, modifier = Modifier.fillMaxWidth(), shape = ButtonShape,
+                    enabled = minPick.value != state.smartDownloadsMin || maxPick.value != state.smartDownloadsMax) {
+                    Text("Apply range", fontSize = 14.sp)
+                }
+                state.smartDownloadsMessage?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)) }
+                if (state.smartDownloadsBusy) LoadingLine(true, state.reducedMotion)
             }
         }
         if (state.downloading.isNotEmpty()) {
