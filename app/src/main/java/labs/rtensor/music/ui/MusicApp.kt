@@ -1114,25 +1114,33 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
                 }
             }
         }
-        // Speed dial: your most played artists for one-tap access.
+        // Speed dial: large cover tiles like YouTube Music, one tap plays.
         val speedDial = speedDialArtists(state)
         if (speedDial.isNotEmpty()) {
             item(key = "speed-dial") {
-                Column(Modifier.fillMaxWidth().padding(vertical = if (look.classic) 20.dp else 16.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = if (look.classic) 0.dp else 4.dp)) {
-                        Text("Speed dial", Modifier.padding(bottom = 8.dp).clearAndSetSemantics { text = AnnotatedString("Speed dial"); heading() },
+                Column(Modifier.fillMaxWidth().padding(top = if (look.classic) 20.dp else 16.dp, bottom = if (look.classic) 20.dp else 16.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Speed dial", Modifier.clearAndSetSemantics { text = AnnotatedString("Speed dial"); heading() },
                             fontSize = 17.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onBackground)
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         itemsIndexed(speedDial, key = { _, t -> "speed:$t" }) { _, track ->
-                            Column(Modifier.width(72.dp).songClickable(track, onClick = { onPlay(track, listOf(track)) })
+                            Column(Modifier.width(150.dp).songClickable(track, onClick = { onPlay(track, listOf(track)) })
                                 .semantics { contentDescription = track.artist }) {
-                                Box(Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                                    Artwork(track, Modifier.fillMaxSize().clip(CircleShape), size = 64.dp)
+                                Box(Modifier.size(150.dp).clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)) {
+                                    Artwork(track, Modifier.fillMaxSize(), size = 150.dp)
                                 }
-                                Text(track.artist, Modifier.padding(top = 6.dp), fontSize = 12.sp, lineHeight = 16.sp,
-                                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onBackground)
+                                Text(track.title, Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp), fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onBackground, lineHeight = 18.sp)
+                                Text(track.artist, Modifier.padding(top = 2.dp, start = 2.dp, end = 2.dp), fontSize = 11.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
                             }
                         }
                     }
@@ -1141,27 +1149,35 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
         }
         // Home shelves (ui/HomeShelves.kt): "Next up for you", "Play it again" and "Your mixes".
         homeShelves(state, recommendations.fromListening, topArtists, onPlay)
-        // Forgotten favorites: saved songs you haven't played in over 30 days.
+        // Forgotten favorites: saved songs you haven't played in over 30 days, same tile style.
         val forgotten = forgottenFavorites(state)
         if (forgotten.isNotEmpty()) {
             item(key = "forgotten-favorites") {
                 val scheme = MaterialTheme.colorScheme
-                Column(Modifier.fillMaxWidth().padding(vertical = if (look.classic) 20.dp else 16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(top = if (look.classic) 20.dp else 16.dp, bottom = if (look.classic) 20.dp else 16.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        SectionTitle("Forgotten favorites", Modifier.weight(1f))
-                        Text("You used to play these a lot", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                        Text("Forgotten favorites", Modifier.clearAndSetSemantics { text = AnnotatedString("Forgotten favorites"); heading() },
+                            fontSize = 17.sp, fontWeight = FontWeight.Medium, color = scheme.onBackground)
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp),
+                            tint = scheme.onSurfaceVariant)
                     }
-                    OutlinedButton(onClick = { onPlay(forgotten.first(), forgotten) }, shape = ButtonShape,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                        Text("Play all", fontSize = 14.sp)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Column(Modifier.fillMaxWidth()) {
-                        forgotten.forEach { track ->
-                            TrackRow(track, state.saved.any { it.libraryKey() == track.libraryKey() },
-                                state.current?.libraryKey() == track.libraryKey(),
-                                { onPlay(track, listOf(track)) }, null, Modifier.fillMaxWidth())
-                            Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        itemsIndexed(forgotten, key = { _, t -> "forgotten:$t" }) { _, track ->
+                            Column(Modifier.width(150.dp).songClickable(track, onClick = { onPlay(track, listOf(track)) })
+                                .semantics { contentDescription = track.title }) {
+                                Box(Modifier.size(150.dp).clip(RoundedCornerShape(16.dp))
+                                    .background(scheme.surfaceVariant)) {
+                                    Artwork(track, Modifier.fillMaxSize(), size = 150.dp)
+                                }
+                                Text(track.title, Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp), fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    color = scheme.onBackground, lineHeight = 18.sp)
+                                Text(track.artist, Modifier.padding(top = 2.dp, start = 2.dp, end = 2.dp), fontSize = 11.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = scheme.onSurfaceVariant, lineHeight = 15.sp)
+                            }
                         }
                     }
                 }
