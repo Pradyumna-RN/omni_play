@@ -462,7 +462,6 @@ fun MusicApp(
     val homeScroll = rememberLazyListState()
     val exploreScroll = rememberLazyListState()
     val explorePersonalScroll = rememberLazyListState()
-    val exploreBrowseScroll = rememberLazyListState()
     val providerScroll = rememberLazyListState()
     val sectionScroll = key(expandedSectionTitle, expandedFromExplore, expandedFromCollection, expandedExploreTab) { rememberLazyListState() }
     val searchFocus = remember { FocusRequester() }
@@ -620,7 +619,7 @@ fun MusicApp(
                         when (target) {
                             "search" -> if (!state.searched) SearchSuggestionList(state, onSuggestion, { play(it, listOf(it)) }) else SearchResults(state, ::play, onSave)
                             "explore" -> ExploreScreen(state, exploreContent, exploreTab, { exploreTab = it }, ::openEntry,
-                                onRefreshFeed, onRefreshExplore, exploreScroll, exploreBrowseScroll,
+                                onRefreshFeed, onRefreshExplore, exploreScroll,
                                 active = page == "explore" && !showResults) {
                                 PersonalScreen(state, ::focusSearch, ::play, onToggle, ::openEntry, { onRefreshFeed(); onRefreshForYou() }, onMoreFeed, onConnect,
                                     onOpenPlayer = { navigate("now") }, audioLevels = audioLevels, metering = metering, listState = explorePersonalScroll,
@@ -632,7 +631,7 @@ fun MusicApp(
                             "provider-feed", "feed-section" -> {
                                 val exploreSection = target == "feed-section" && expandedFromExplore
                                 val sections = when { expandedFromCollection && target == "feed-section" -> state.collectionSections
-                                    exploreSection -> if (expandedExploreTab == "browse") exploreContent.browse else exploreContent.discover
+                                    exploreSection -> exploreContent.discover
                                     else -> state.feed + state.feedContinuations }
                                 ProviderHome(state.copy(feed = if (target == "provider-feed") sections else sections.filter { it.title == expandedSectionTitle },
                                     feedBusy = when { expandedFromCollection && target == "feed-section" -> state.collectionBusy; exploreSection -> state.exploreBusy; else -> state.feedBusy },
@@ -1731,8 +1730,8 @@ private fun ScrollingMetadata(text: String, style: TextStyle, modifier: Modifier
 @Composable
 private fun ExploreScreen(state: MusicState, content: ExploreShelves, tab: String, onTab: (String) -> Unit, onEntry: (FeedEntry) -> Unit,
     onRefreshFeed: () -> Unit, onRefreshExplore: () -> Unit,
-    discoverScroll: LazyListState, browseScroll: LazyListState, active: Boolean, personal: @Composable () -> Unit) {
-    val tabs = listOf("for-you" to "For you", "discover" to "Discover", "browse" to "Browse")
+    discoverScroll: LazyListState, active: Boolean, personal: @Composable () -> Unit) {
+    val tabs = listOf("for-you" to "For you", "discover" to "Discover")
     val position = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0)
     val pages = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
@@ -1748,15 +1747,14 @@ private fun ExploreScreen(state: MusicState, content: ExploreShelves, tab: Strin
             pages.SaveableStateProvider(tab) {
                 if (tab == "for-you") personal()
                 else {
-                    val sections = if (tab == "browse") content.browse else content.discover
+                    val sections = content.discover
                     val sourceEmpty = state.feed.isEmpty() && state.feedContinuations.isEmpty()
                     ProviderHome(state.copy(feed = sections,
                         feedBusy = state.exploreBusy || sections.isEmpty() && state.feedBusy, feedAppending = false,
                         feedError = state.exploreError ?: state.feedError.takeIf { sections.isEmpty() },
                         feedHasMore = false, feedEnded = false, homeFilters = emptyList(), homeFilter = null), onEntry,
                         { onRefreshExplore(); if (sourceEmpty) onRefreshFeed() }, {},
-                        listState = if (tab == "browse") browseScroll else discoverScroll,
-                        active = active, showTitle = false)
+                        listState = discoverScroll, active = active, showTitle = false)
                 }
             }
         }
