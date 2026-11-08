@@ -1620,12 +1620,26 @@ private fun PullToRefresh(busy: Boolean, onRefresh: () -> Unit, content: @Compos
     }
     PullToRefreshBox(
         isRefreshing = busy, onRefresh = { manual = true; onRefresh() }, state = pull, modifier = Modifier.fillMaxSize().clipToBounds(),
-        indicator = {
-            PullToRefreshDefaults.Indicator(state = pull, isRefreshing = busy && manual, modifier = Modifier.align(Alignment.TopCenter),
-                containerColor = MaterialTheme.colorScheme.surface, color = MaterialTheme.colorScheme.primary)
-        },
+        indicator = { PullIndicator(pull.distanceFraction, refreshing = busy && manual, hidden = busy && !manual, modifier = Modifier.align(Alignment.TopCenter)) },
         content = content,
     )
+}
+
+/**
+ * The pull-down mark: a round chip holding the Hum spinner that grows and fades in as you pull.
+ * A load that starts on its own never shows it, so it cannot sit over the page title.
+ */
+@Composable
+private fun PullIndicator(fraction: Float, refreshing: Boolean, hidden: Boolean, modifier: Modifier = Modifier) {
+    if (hidden || (!refreshing && fraction < .02f)) return
+    val pulled = fraction.coerceIn(0f, 1f)
+    Surface(modifier.padding(top = 8.dp).graphicsLayer {
+        val grow = if (refreshing) 1f else .6f + .4f * pulled
+        alpha = if (refreshing) 1f else pulled
+        scaleX = grow; scaleY = grow
+    }, shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { HumSpinner(Modifier.size(22.dp)) }
+    }
 }
 
 @Composable
