@@ -342,6 +342,7 @@ fun MusicTheme(theme: String = "light", darkNavigationBar: Boolean = false, acce
         }
     }
     val base = Typography()
+    val press = remember(scheme.onSurface, instant) { RoundedPress(scheme.onSurface, instant) }
     val reading = if (tokens.soft || tokens.hum) SoftFont else ArchivoFont
     CompositionLocalProvider(LocalAccent provides AccentColours(fill, onFill, onDock), LocalLook provides tokens) { MaterialTheme(
         colorScheme = scheme,
@@ -368,7 +369,7 @@ fun MusicTheme(theme: String = "light", darkNavigationBar: Boolean = false, acce
             extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(14.dp),
             large = RoundedCornerShape(18.dp), extraLarge = RoundedCornerShape(26.dp),
         ),
-        content = content,
+        content = { CompositionLocalProvider(LocalIndication provides press, content = content) },
     ) }
 }
 
@@ -589,6 +590,19 @@ fun MusicApp(
                         ErrorBanner(lastError.orEmpty(), onDismissError, retry, state.errorDiagnostic, state.current?.id.orEmpty())
                     }
                     val showResults = page in rootPages && (state.query.isNotBlank() || (state.look == LookChoice.HUM && searchOpen))
+                    // An available update is offered on Home: Update installs it, Later keeps the current version for now.
+                    var laterVersion by rememberSaveable { mutableStateOf<String?>(null) }
+                    var lastOffered by remember { mutableStateOf(state.update) }
+                    val offered = page == "home" && !showResults && state.update.offered(laterVersion)
+                    if (offered) lastOffered = state.update
+                    AnimatedVisibility(
+                        visible = offered,
+                        enter = if (reduced) EnterTransition.None else expandVertically(tween(EnterMs, easing = EmphasizedDecelerate)) + fadeIn(tween(EnterMs, 60)),
+                        exit = if (reduced) ExitTransition.None else shrinkVertically(tween(ExitMs, easing = EmphasizedAccelerate)) + fadeOut(tween(120)),
+                    ) {
+                        UpdateBanner(if (offered) state.update else lastOffered, onLater = { laterVersion = state.update.release?.version }, onDownload = onDownloadUpdate,
+                            onInstall = onInstallUpdate, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
+                    }
                     AnimatedContent(
                         targetState = if (showResults) "search" else page,
                         transitionSpec = {
@@ -1348,7 +1362,7 @@ private fun YouTubeVideoFeed(state: MusicState, onPlay: (Track, List<Track>) -> 
                 YouTubeVideoCard(entry, onPlay, Modifier.padding(horizontal = 4.dp))
             }
             if (tracks.isEmpty() && state.feedBusy) item(key = "video-loading") {
-                Box(Modifier.fillMaxWidth().height(180.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+                Box(Modifier.fillMaxWidth().height(180.dp), Alignment.Center) { HumSpinner(Modifier.size(24.dp)) }
             }
             if (tracks.isEmpty() && !state.feedBusy && state.feedError == null) item(key = "video-empty") {
                 EmptyState("No videos yet", "Pull down to load your YouTube feed.", Glyph.Compass)
@@ -1443,7 +1457,7 @@ private fun AppleHero(state: MusicState, recent: Track?, recentIsCurrent: Boolea
                         if (recent == null) onSearch() else if (recentIsCurrent) onToggle() else onPlay(recent, listOf(recent))
                     }.background(if (disabled) scheme.primary.copy(alpha = .5f) else scheme.primary).padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        if (recentLoading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = scheme.onPrimary)
+                        if (recentLoading) HumSpinner(Modifier.size(22.dp), color = scheme.onPrimary)
                         else Icon(if (recent == null) Icons.Outlined.Search else if (recentPlaying) Glyph.Pause else Icons.Outlined.PlayArrow,
                             null, tint = scheme.onPrimary, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(7.dp))
@@ -1519,7 +1533,7 @@ private fun SignalAction(label: String, icon: ImageVector, loading: Boolean, mod
         .padding(horizontal = if (look.classic) 14.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-            if (loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = accent.onAccent)
+            if (loading) HumSpinner(Modifier.size(16.dp), color = accent.onAccent)
             else Icon(icon, null, tint = accent.onAccent, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(8.dp))
@@ -2255,7 +2269,7 @@ private fun WidePlayButton(mode: Int, enabled: Boolean, reduced: Boolean, onClic
             Crossfade(mode, modifier = Modifier.size(28.dp), animationSpec = tween(if (reduced) 0 else 90), label = "play icon") { shown ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     when (shown) {
-                        0 -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = accent.onAccent)
+                        0 -> HumSpinner(Modifier.size(20.dp), color = accent.onAccent)
                         1 -> Icon(Glyph.Pause, null, Modifier.size(22.dp))
                         else -> Icon(Icons.Outlined.PlayArrow, null, Modifier.size(24.dp))
                     }
@@ -2561,7 +2575,7 @@ private fun PlayButton(mode: Int, enabled: Boolean, reduced: Boolean, onClick: (
     ) {
         Crossfade(mode == 0, modifier = Modifier.size(32.dp), animationSpec = tween(if (reduced) 0 else 90), label = "play button") { busy ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = accent.onAccent)
+                if (busy) HumSpinner(Modifier.size(22.dp), color = accent.onAccent)
                 else PlayPauseMorph(mode == 1, accent.onAccent, 28.dp, reduced)
             }
         }
@@ -3491,7 +3505,7 @@ private fun PlayPauseCircle(playing: Boolean, loading: Boolean, reduced: Boolean
     ) {
         Crossfade(loading, modifier = Modifier.size(24.dp), animationSpec = tween(if (reduced) 0 else 90), label = "mini play") { busy ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = glyph)
+                if (busy) HumSpinner(Modifier.size(18.dp), color = glyph)
                 else PlayPauseMorph(playing, glyph, 24.dp, reduced)
             }
         }
