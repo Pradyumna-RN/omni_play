@@ -1137,6 +1137,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun importPlaylistLink(link: String) = playlistImporter.link(link)
     fun importPlaylistFile(uri: Uri) = playlistImporter.file(uri)
     fun importPlaylistFolder(uri: Uri) = playlistImporter.folder(uri)
+    fun importPlaylistsFolder(uri: Uri) = playlistImporter.playlistsFolder(uri)
     fun confirmPlaylistImport() = playlistImporter.confirm()
 
     fun loadPlaylists(selected: Track? = null) {
