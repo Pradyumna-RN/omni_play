@@ -304,12 +304,13 @@ private const val AccentMs = 240
 fun MusicTheme(theme: String = "light", darkNavigationBar: Boolean = false, accent: AccentChoice = AccentChoice.SIGNAL,
     coverAccent: Color? = null, darkStatusBar: Boolean = false, look: LookChoice = LookChoice.DEFAULT, content: @Composable () -> Unit) {
     val dark = theme == "dark" || (theme == "system" && isSystemInDarkTheme())
-    val tokens = remember(look, dark) { lookFor(look, dark) }
+    val looks = remember(look, dark) { lookFor(look, dark) }
     // Classic is the 0.3.32 Signal look: always the Signal orange, never a cover colour. Apple
     // follows the chosen accent like the other looks, but falls back to system blue when nothing
     // is chosen; "From the cover" then takes the colour of the artwork that is playing.
-    val chosen = if (tokens.classic) AccentChoice.SIGNAL else accent
-    val target = remember(chosen, dark, coverAccent, tokens) {
+    val chosen = if (looks.classic) AccentChoice.SIGNAL else accent
+    val target = remember(chosen, dark, coverAccent, looks) {
+        val tokens = looks
         if (tokens.soft) (if (dark) SoftRaspberryNight else SoftRaspberry).let { AccentColours(it, softOnPrimary(dark), it) }
         else if (tokens.hum && (chosen == AccentChoice.SIGNAL || (chosen == AccentChoice.COVER && coverAccent == null))) (if (dark) HumPink else HumPinkDay).let { AccentColours(it, onAccentFor(it), visibleOnDock(it)) }
         else {
@@ -319,6 +320,9 @@ fun MusicTheme(theme: String = "light", darkNavigationBar: Boolean = false, acce
             }
         }
     }
+    // Hum's background follows the accent (a fixed colour, or the cover's). It changes with the accent
+    // rather than blending, because the look is a static local that would recompose everything per frame.
+    val tokens = remember(looks, target.accent) { looks.tintedTo(target.accent) }
     // Respect both the app's reduced-motion setting and the system animator duration scale.
     val instant = LocalReducedMotion.current || !android.animation.ValueAnimator.areAnimatorsEnabled()
     val blend = tween<Color>(if (instant) 0 else AccentMs, easing = Standard)
@@ -501,17 +505,16 @@ fun MusicApp(
     // Keep the last track while the mini player animates away.
     var lastTrack by remember { mutableStateOf(state.current) }
     if (state.current != null) lastTrack = state.current
-    // "From the cover" reads the artwork; Apple's player also always tints itself from the cover,
-    // whatever the chosen accent. Classic always uses the Signal orange, so it never reads it.
-    val cover = if (state.look != LookChoice.CLASSIC &&
-        (state.accent == AccentChoice.COVER || state.look == LookChoice.HUM || state.look == LookChoice.ROOM))
+    // Only "From the cover" reads the artwork; other choices never load it for colour. Classic
+    // always uses the Signal orange, so it never reads it either.
+    val cover = if (state.accent == AccentChoice.COVER && (state.look == LookChoice.ROOM || state.look == LookChoice.HUM))
         rememberCoverColours(state.current?.artwork) else null
     // The channel monitor, the room and the level meter can all want live levels; metering runs
     // while any of them does, so one leaving the screen never switches it off for another.
     val metering = remember { MeteringClaims() }
     metering.sink = onMetering
-    // The room's player takes a deep tone from the cover; every other page stays paper/ink.
-    val tones = remember(cover) { cover?.let { playerTones(it.deep) } }?.takeIf { page == "now" && state.look == LookChoice.ROOM }
+    // The player takes a deep tone from the cover; every other page stays paper/ink.
+    val tones = remember(cover) { cover?.let { playerTones(it.deep) } }?.takeIf { page == "now" }
     CompositionLocalProvider(LocalReducedMotion provides reduced, LocalPlayerTones provides tones,
         LocalHomeFilterSelect provides onHomeFilter, LocalPlaySongs provides ::play,
         LocalLyricsTranslate provides { id, text -> onTranslateLyrics(id, text) },
@@ -3045,7 +3048,7 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
                         else "Soft always uses its raspberry. Choose Listening room to pick an accent colour or take it from the cover.",
                         fontSize = 12.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 } else {
-                    val fallback = "Signal"
+                    val fallback = "Berry"
                     Text(if (state.accent == AccentChoice.COVER) "Taken from the artwork of the song that is playing. $fallback is used when there is none."
                         else "The one strong colour on Play, highlights and the dock.",
                         fontSize = 12.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
@@ -3302,7 +3305,7 @@ private fun AccentSelector(selected: AccentChoice, onAccent: (AccentChoice) -> U
     FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         AccentChoice.entries.forEach { choice ->
             val chosen = choice == selected
-            val colour = fixedAccent(choice, dark) ?: current.takeIf { chosen }
+            val colour = (if (choice == AccentChoice.SIGNAL && LocalLook.current.hum) (if (dark) HumPink else HumPinkDay) else fixedAccent(choice, dark)) ?: current.takeIf { chosen }
             Column(
                 Modifier.width(48.dp).heightIn(min = 48.dp)
                     .selectable(chosen, role = Role.RadioButton) { onAccent(choice) }
