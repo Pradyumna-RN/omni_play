@@ -73,7 +73,6 @@ import androidx.compose.ui.unit.sp
 import labs.rtensor.music.MusicState
 import labs.rtensor.music.R
 import labs.rtensor.music.data.ListeningHistory
-import labs.rtensor.music.data.Recommender
 import labs.rtensor.music.data.Source
 import labs.rtensor.music.data.Track
 import labs.rtensor.music.recommendations.RecommendationEngine
@@ -124,16 +123,12 @@ private fun artistsLine(tracks: List<Track>): String {
     }
 }
 
-/** Your most played artists, for one-tap access from Home. */
+/** Recommended songs to play right now — Speed dial picks from "For you" and recent feed. */
 internal fun speedDialSongs(state: MusicState): List<Track> {
-    val affinity = Recommender.artistAffinity(state.playEvents)
-    val byArtist = state.playEvents.groupBy { ListeningHistory.artists(it.track.artist).firstOrNull() ?: it.track.artist }
-    val ranked = byArtist.entries.mapNotNull { (artist, events) ->
-        val score = affinity.entries.firstOrNull { it.key.lowercase() == artist.lowercase() }?.value ?: 0.0
-        val track = events.maxByOrNull { it.startedAt }?.track
-        if (track == null || score <= 0) null else Triple(artist, score, track)
-    }.sortedByDescending { it.second }
-    return ranked.take(6).map { it.third }
+    val candidates = mutableListOf<Track>()
+    candidates.addAll(state.forYou.filter { it.source != Source.LOCAL })
+    candidates.addAll(feedSongs(state.feed).filter { it.source != Source.LOCAL })
+    return candidates.distinctBy { it.libraryKey() }.take(6)
 }
 
 /** Saved songs you used to play but haven't touched in over 30 days. */
