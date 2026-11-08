@@ -1,4 +1,4 @@
-package labs.rtensor.music.ui
+﻿package labs.rtensor.music.ui
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -123,7 +123,7 @@ private fun artistsLine(tracks: List<Track>): String {
     }
 }
 
-/** Recommended songs to play right now — Speed dial picks from "For you" and recent feed. */
+/** Recommended songs to play right now â€” Speed dial picks from "For you" and recent feed. */
 internal fun speedDialSongs(state: MusicState): List<Track> {
     val alreadyShown = (state.history + state.saved).mapTo(HashSet()) { it.libraryKey() }
     val candidates = mutableListOf<Track>()
@@ -159,7 +159,7 @@ internal fun LazyListScope.homeShelves(state: MusicState, fromListening: List<Tr
         val detail = when {
             state.recommendationEngine == RecommendationEngine.SPOTIFY -> "Radio from Spotify"
             look.soft || topArtists.isEmpty() -> "From what you play most on this phone"
-            else -> "Your sound · ${topArtists.joinToString(" · ")}"
+            else -> "Your sound Â· ${topArtists.joinToString(" Â· ")}"
         }
         Shelf("01", "Next up for you", detail, action = {
             if (state.forYou.isNotEmpty()) ShelfButton("Play mix") { onPlay(state.forYou.first(), state.forYou) }
@@ -389,7 +389,7 @@ private fun MixCard(mix: HomeMix, onClick: () -> Unit) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .35f to Color.Transparent, 1f to Color.Black.copy(alpha = .86f))))
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
-                if (look.classic) Text("MIX · ${mix.tracks.size}", style = MonoSmall, color = Paper)
+                if (look.classic) Text("MIX Â· ${mix.tracks.size}", style = MonoSmall, color = Paper)
                 val title = when {
                     look.soft -> TextStyle(fontFamily = ShelfSoft, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 26.sp, letterSpacing = (-.6).sp)
                     look.classic -> TextStyle(fontFamily = ShelfDisplay, fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, lineHeight = 27.sp)
@@ -409,3 +409,4 @@ private fun MixCard(mix: HomeMix, onClick: () -> Unit) {
         }
     }
 }
+
