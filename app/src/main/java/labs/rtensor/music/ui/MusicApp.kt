@@ -2194,17 +2194,17 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     val upcoming = if (queueIndex >= 0) state.queue.withIndex().drop(queueIndex + 1) else emptyList()
     val scheme = MaterialTheme.colorScheme
     val look = LocalLook.current
+    val accent = LocalAccent.current
     val tones = LocalPlayerTones.current
-    // The cover's deep tone tints the whole screen — Apple Music lets the artwork fill the page,
-    // never black, always a warm dark shade taken from the cover itself.
+    // Apple Music: artwork fills the screen — never black, always a warm dark shade from the cover itself.
     val playerTone = cover?.deep
         ?: (if (tones != null) tones.top else scheme.background)
     val saved = state.saved.any { it.libraryKey() == track.libraryKey() }
     val queueScroll = rememberLazyListState()
-    // Swipe down to minimise: the whole player sinks as one piece.
+    // Swipe down to minimise: spring-based, interruptible, velocity-aware (apple-design principle).
     val lift = remember { mutableFloatStateOf(0f) }
-    CompositionLocalProvider(LocalPlayerTones provides tones) {
     val scope = rememberCoroutineScope()
+    CompositionLocalProvider(LocalPlayerTones provides tones) {
     BoxWithConstraints(Modifier.fillMaxSize()
         .background(playerTone)
         .graphicsLayer {
@@ -2245,45 +2245,49 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
             }
         }) {
         val screenHeight = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        // 1. Cover art fills the entire background — the artwork IS the page.
+        // 1. Cover art as full-bleed background — artwork is the page.
         Artwork(track, Modifier.fillMaxSize())
-        // 2. Dark translucent overlay so text reads against any cover — warm, never black.
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)))
+        // 2. Warm dark translucent overlay so text reads against any cover — never pure black.
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
         // 3. Controls float over the background.
-        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
+            // Top bar: back arrow (minimise), heart (love), more options.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Spacer(Modifier.width(4.dp))
-                val accent = LocalAccent.current
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Spacer(Modifier.width(4.dp))
-                    IconButton(onClick = { onSave(track) }, modifier = Modifier.size(48.dp).clip(CircleShape)) {
-                        Icon(if (saved) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null, Modifier.size(24.dp),
-                            tint = if (saved) accent.accent else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    SongMoreButton(track)
+                IconButton(onClick = onMinimize, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                IconToggleButton(checked = saved, onCheckedChange = { onSave(track) }, modifier = Modifier.size(48.dp).clip(CircleShape),
+                    colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = accent.accent.copy(alpha = .16f),
+                        checkedContentColor = accent.accent)) {
+                    LikeBurst(saved, reduced, accent.accent) { Icon(if (saved) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null, Modifier.size(24.dp)) }
+                }
+                SongMoreButton(track)
             }
+            Spacer(Modifier.height(32.dp))
+            // Large prominent title — Apple Music hierarchy.
+            Text(track.title, fontSize = 32.sp, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground, maxLines = 2, lineHeight = 38.sp)
+            Spacer(Modifier.height(6.dp))
+            // Artist name.
+            Text(track.artist, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(40.dp))
-            val badge = audioBadge(state.routeLabel)
-            NowTitle(track, reduced, saved, { onSave(track) }) { shown ->
-                PosterTitle(shown.title)
-                ArtistLine(shown.artist, badge)
-            }
-            Spacer(Modifier.height(40.dp))
+            // Transport controls: Previous / large centred Play / Next.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 TransportButton("Previous", Glyph.Previous, onPrevious, enabled = canSkip)
                 PlayButton(if (loading) 0 else if (playing) 1 else 2, enabled = !state.resolving, reduced = reduced, onClick = onToggle)
                 TransportButton("Next", Glyph.Next, onNext, enabled = canSkip && hasNext)
             }
-            Spacer(Modifier.height(24.dp))
-            PlaybackTimeline(playbackPosition, position, duration, playing, reduced, pending, badge, onSeek)
+            Spacer(Modifier.height(20.dp))
+            // Progress bar.
+            PlaybackTimeline(playbackPosition, position, duration, playing, reduced, pending, null, onSeek)
             LoadingNote(state, loading, reduced, top = 4.dp)
             Spacer(Modifier.height(16.dp))
             val report = state.audioProcessing.report
             val meterLive = playing && !loading && !reduced && state.developerOptions && audioLevels != null
             if (state.developerOptions) LiveMetering("meter", meterLive, metering)
             val frame = audioLevels?.collectAsStateWithLifecycle()
-            val bars = markOn(LocalAccent.current.accent, scheme.background, scheme.onBackground)
+            val bars = markOn(accent.accent, scheme.background, scheme.onBackground)
             Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(16.dp)) {
                 if (report != null && meterLive) LevelMeter(report, frame, meterLive, bars, Modifier.testTag("level-meter"))
             }
