@@ -219,7 +219,12 @@ class MainActivity : ComponentActivity() {
                 val profile = googleSignIn.select(this@MainActivity)
                 val changed = model.googleSelected(profile)
                 if (changed || !model.state.value.account.connected) connectSelectedAccount(profile.email)
-            } catch (_: GetCredentialCancellationException) { model.googleSelectionEnded(); model.cancelAccountConnection() }
+            // Dismissing the sheet and an internally cancelled request look the same here. Say so
+            // instead of returning to Settings silently, so a failed attempt is never a dead end.
+            } catch (_: GetCredentialCancellationException) {
+                model.googleSelectionEnded("Google sign-in was closed before an account was confirmed. Retry, or use YouTube sign-in below.")
+                model.cancelAccountConnection()
+            }
             catch (e: CancellationException) { model.googleSelectionEnded(); model.cancelAccountConnection(); throw e }
             catch (_: NoCredentialException) { model.googleSelectionEnded("No Google account is available. Add one in Android Settings, or use YouTube sign-in below.") }
             catch (_: GetCredentialProviderConfigurationException) { model.googleSelectionEnded("Update Google Play services to choose a device account, or use YouTube sign-in below.") }
