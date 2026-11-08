@@ -2,10 +2,10 @@ package labs.rtensor.music.auth
 
 import android.accounts.Account
 import android.accounts.OperationCanceledException
-import kotlinx.coroutines.CancellationException
 import android.accounts.AccountManager
 import android.app.Activity
 import android.net.Uri
+import java.io.IOException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -21,7 +21,12 @@ class DeviceYouTubeSignIn {
                     require(isLoginUrl(url)) { "Google requires browser sign-in for this account." }
                     if (continuation.isActive) continuation.resume(checkNotNull(url))
                 } catch (error: OperationCanceledException) {
-                    if (continuation.isActive) continuation.cancel(CancellationException("Google sign-in cancelled", error))
+                    // The account provider declined the token request (signed-out account, no
+                    // permission, or the user dismissed its prompt). That is not our coroutine
+                    // being cancelled: resume with a failure so the caller can fall back to the
+                    // sign-in page instead of returning to Settings as if nothing happened.
+                    if (continuation.isActive) continuation.resumeWithException(
+                        IOException("Google did not issue a web sign-in ticket", error))
                 } catch (error: Exception) {
                     if (continuation.isActive) continuation.resumeWithException(error)
                 }
