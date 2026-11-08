@@ -1934,67 +1934,70 @@ private fun DownloadsList(state: MusicState, onPlay: (Track, List<Track>) -> Uni
         EmptyState("Nothing downloaded yet", "Open a song's options and choose Download to listen without a connection.", Icons.Outlined.KeyboardArrowDown)
         return
     }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            val megabytes = state.downloads.sumOf { it.bytes } / 1_048_576
-            Caption(if (LocalLook.current.room) "${songs.size} saved ┬╖ $megabytes MB" else "${songs.size} DOWNLOADED ┬╖ $megabytes MB")
-            if (songs.isNotEmpty()) Button(onClick = { onPlay(songs.first(), songs) }, shape = ButtonShape) {
-                Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(7.dp)); Text("Play all", fontSize = 12.sp)
-            }
-        }
-        CardDivider()
-        SettingItem("Smart downloads", "Keep favourites and recommendations ready offline, between a min and max of songs",
-            Glyph.Download, onClick = { onSmartDownloads(!state.smartDownloads) }) {
-            Switch(checked = state.smartDownloads, onCheckedChange = onSmartDownloads,
-                modifier = Modifier.semantics { contentDescription = "Smart downloads" })
-        }
-        if (state.smartDownloads) {
-            val minPick = remember(state.smartDownloadsMin) { mutableIntStateOf(state.smartDownloadsMin) }
-            val maxPick = remember(state.smartDownloadsMax) { mutableIntStateOf(state.smartDownloadsMax) }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Keep between", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { minPick.value = (minPick.value - 1).coerceAtLeast(1).coerceAtMost(maxPick.value) }) {
-                        Icon(Glyph.Remove, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text("${minPick.value}", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(32.dp))
-                    IconButton(onClick = { minPick.value = (minPick.value + 1).coerceAtMost(maxPick.value).coerceAtMost(200) }) {
-                        Icon(Glyph.Add, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    val megabytes = state.downloads.sumOf { it.bytes } / 1_048_576
+                    Caption(if (LocalLook.current.room) "${songs.size} saved · $megabytes MB" else "${songs.size} DOWNLOADED · $megabytes MB")
+                    if (songs.isNotEmpty()) Button(onClick = { onPlay(songs.first(), songs) }, shape = ButtonShape) {
+                        Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(7.dp)); Text("Play all", fontSize = 12.sp)
                     }
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("and at most", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { maxPick.value = (maxPick.value - 1).coerceAtLeast(minPick.value).coerceAtMost(200) }) {
-                        Icon(Glyph.Remove, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text("${maxPick.value}", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(32.dp))
-                    IconButton(onClick = { maxPick.value = (maxPick.value + 1).coerceAtLeast(minPick.value).coerceAtMost(200) }) {
-                        Icon(Glyph.Add, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                CardDivider()
+                SettingItem("Smart downloads", "Keep favourites and recommendations ready offline, between a min and max of songs",
+                    Glyph.Download, onClick = { onSmartDownloads(!state.smartDownloads) }) {
+                    Switch(checked = state.smartDownloads, onCheckedChange = onSmartDownloads,
+                        modifier = Modifier.semantics { contentDescription = "Smart downloads" })
+                }
+                if (state.smartDownloads) {
+                    val minPick = remember(state.smartDownloadsMin) { mutableIntStateOf(state.smartDownloadsMin) }
+                    val maxPick = remember(state.smartDownloadsMax) { mutableIntStateOf(state.smartDownloadsMax) }
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Keep between", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { minPick.value = (minPick.value - 1).coerceAtLeast(1).coerceAtMost(maxPick.value) }) {
+                                Icon(Glyph.Remove, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("${minPick.value}", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(32.dp))
+                            IconButton(onClick = { minPick.value = (minPick.value + 1).coerceAtMost(maxPick.value).coerceAtMost(200) }) {
+                                Icon(Glyph.Add, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("and at most", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { maxPick.value = (maxPick.value - 1).coerceAtLeast(minPick.value).coerceAtMost(200) }) {
+                                Icon(Glyph.Remove, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("${maxPick.value}", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(32.dp))
+                            IconButton(onClick = { maxPick.value = (maxPick.value + 1).coerceAtLeast(minPick.value).coerceAtMost(200) }) {
+                                Icon(Glyph.Add, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Button(onClick = { onSmartDownloadsRange(minPick.value, maxPick.value) }, modifier = Modifier.fillMaxWidth(), shape = ButtonShape,
+                            enabled = minPick.value != state.smartDownloadsMin || maxPick.value != state.smartDownloadsMax) {
+                            Text("Apply range", fontSize = 14.sp)
+                        }
+                        state.smartDownloadsMessage?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)) }
+                        if (state.smartDownloadsBusy) LoadingLine(true, state.reducedMotion)
                     }
                 }
-                Button(onClick = { onSmartDownloadsRange(minPick.value, maxPick.value) }, modifier = Modifier.fillMaxWidth(), shape = ButtonShape,
-                    enabled = minPick.value != state.smartDownloadsMin || maxPick.value != state.smartDownloadsMax) {
-                    Text("Apply range", fontSize = 14.sp)
+                if (state.downloading.isNotEmpty()) {
+                    val waiting = state.downloading.values.count { it < 0f }
+                    val average = state.downloading.values.filter { it >= 0f }.let { if (it.isEmpty()) 0f else it.average().toFloat() }
+                    Text("Downloading ${state.downloading.size} ${if (state.downloading.size == 1) "song" else "songs"}${if (waiting > 0) " · $waiting waiting" else ""}",
+                        Modifier.padding(top = 12.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LinearProgressIndicator(progress = { average }, Modifier.fillMaxWidth().padding(top = 6.dp))
                 }
-                state.smartDownloadsMessage?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)) }
-                if (state.smartDownloadsBusy) LoadingLine(true, state.reducedMotion)
+                Spacer(Modifier.height(10.dp))
             }
         }
-        if (state.downloading.isNotEmpty()) {
-            val waiting = state.downloading.values.count { it < 0f }
-            val average = state.downloading.values.filter { it >= 0f }.let { if (it.isEmpty()) 0f else it.average().toFloat() }
-            Text("Downloading ${state.downloading.size} ${if (state.downloading.size == 1) "song" else "songs"}${if (waiting > 0) " ┬╖ $waiting waiting" else ""}",
-                Modifier.padding(top = 12.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            LinearProgressIndicator(progress = { average }, Modifier.fillMaxWidth().padding(top = 6.dp))
+        items(songs, key = { "dl:" + it.libraryKey() }) { track ->
+            TrackRow(track, state.saved.any { it.libraryKey() == track.libraryKey() },
+                state.current?.libraryKey() == track.libraryKey(),
+                { onPlay(track, songs) }, null, motionModifier())
         }
-        Spacer(Modifier.height(10.dp))
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(songs, key = { "dl:" + it.libraryKey() }) { track ->
-                TrackRow(track, state.saved.any { it.libraryKey() == track.libraryKey() }, state.current?.libraryKey() == track.libraryKey(),
-                    { onPlay(track, songs) }, null, motionModifier())
-            }
-            if (songs.isNotEmpty()) item { TextButton(onClick = { songs.forEach(actions.removeDownload) }) { Text("Remove all downloads") } }
-        }
+        if (songs.isNotEmpty()) item { TextButton(onClick = { songs.forEach(actions.removeDownload) }) { Text("Remove all downloads") } }
     }
 }
 
@@ -3772,4 +3775,5 @@ private fun clock(ms: Long): String {
     return if (seconds >= 3600) String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
     else String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
 }
+
 
