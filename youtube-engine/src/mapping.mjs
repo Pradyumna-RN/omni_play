@@ -74,15 +74,15 @@ export function videoEntry(node) {
     artwork = lockupArtwork(node.content_image);
     channelArtwork = lockupArtwork(node.avatar || node.channel_thumbnail || node.metadata?.image);
     durationSec = node.duration?.seconds || 0;
-  } else if (type === 'Video' || type === 'GridVideo' || type === 'CompactVideo' || type === 'PlaylistVideo') {
-    id = node.video_id || '';
-    title = text(node.title?.toString?.());
-    channel = text(node.author?.name || node.byline_text?.toString?.());
-    artwork = largestArtwork(node.thumbnails || []);
-    channelArtwork = largestArtwork(node.author?.thumbnails || []);
-    views = text(node.view_count_text?.toString?.());
+  } else if (type === 'Video' || type === 'GridVideo' || type === 'CompactVideo' || type === 'PlaylistVideo' || type === 'EndScreenVideo' || type === 'ReelItem' || type === 'CompactMovie' || type === 'WatchCardCompactVideo') {
+    id = node.video_id || node.id || '';
+    title = text(node.title?.toString?.() || node.headline?.toString?.());
+    channel = text(node.author?.name || node.byline_text?.toString?.() || node.short_byline_text?.toString?.());
+    artwork = largestArtwork(node.thumbnails || node.thumbnail || []);
+    channelArtwork = largestArtwork(node.author?.thumbnails || node.channel_thumbnail?.thumbnails || []);
+    views = text(node.view_count_text?.toString?.() || node.short_view_count_text?.toString?.());
     published = text(node.published_time_text?.toString?.());
-    durationSec = node.duration?.seconds ?? (typeof node.duration === 'object' && node.duration?.text ? timeToSeconds(node.duration.text) : 0);
+    durationSec = node.duration?.seconds ?? (typeof node.duration === 'object' && node.duration?.text ? timeToSeconds(node.duration.text) : (typeof node.duration === 'string' ? timeToSeconds(node.duration) : 0));
   } else return null;
   if (!videoPattern.test(id) || !title) return null;
   // A LockupView's first metadata row can read "Channel 1.2M views 2 days ago"; only the first part

@@ -442,7 +442,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val filter = mutable.value.homeFilter
         // The YouTube videos source's Music chip is YouTube's own Music category, the same tab the
         // official YouTube home shows. The video source's other chips keep their own category feeds.
-        // Music is the tab the video source opens on; "Feed" is the YouTube home itself.
+        // Music is the tab the video source opens on by default; "All" (null) is the YouTube home feed.
         val engineFilters = mutable.value.homeFilters
         val defaultMusic = engine == RecommendationEngine.YOUTUBE_VIDEO && filter == null && engineFilters.isEmpty() && mutable.value.feed.isEmpty()
         val musicTab = engine == RecommendationEngine.YOUTUBE_VIDEO && (defaultMusic || filter?.equals("music", ignoreCase = true) == true)
@@ -655,7 +655,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     private suspend fun providerRadio(seed: Track, exclude: Collection<String> = emptyList()): List<Track> =
         if (mutable.value.recommendationEngine == RecommendationEngine.SPOTIFY) spotify.radio(seed, exclude)
-        else youtube.radio(seed, exclude, videos = mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO)
+        else youtube.radio(seed, exclude, videos = mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO,
+            musicContext = mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE ||
+                mutable.value.homeFilter?.equals("music", ignoreCase = true) == true)
     fun beginSpotifySignIn() { spotify.connecting() }
     /** Every way out of Spotify sign-in leaves a result in Settings: connected, or a reason. */
     fun completeSpotifySignIn(success: Boolean, problem: String? = null) {
@@ -837,7 +839,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         searchJob = viewModelScope.launch {
             mutable.update { it.copy(searching = true, searched = true, error = null, errorDiagnostic = "", results = emptyList()) }
             try {
-                val results = youtube.search(query, videos = mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO)
+                val engine = mutable.value.recommendationEngine
+                // In the YouTube Videos source, the Music tab behaves like YouTube Music, so search songs;
+                // other tabs/search contexts behave like regular YouTube video search.
+                val videos = engine == RecommendationEngine.YOUTUBE_VIDEO &&
+                    mutable.value.homeFilter?.equals("music", ignoreCase = true) != true
+                val results = youtube.search(query, videos = videos)
                 mutable.update { it.copy(results = results, searching = false) }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -871,7 +878,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         c.prepare()
         c.play()
         // A single song starts radio from the selected recommendation provider.
-        if (ordered.size == 1) radio?.request(force = true)
+        // Pass the seed explicitly: MediaController updates its current item asynchronously.
+        if (ordered.size == 1) radio?.request(force = true, seedTrack = track)
     }
 
     private fun mediaItem(item: Track): MediaItem = labs.rtensor.music.playback.PlayableItems.build(item, route(item))

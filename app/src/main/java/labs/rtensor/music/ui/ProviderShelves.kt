@@ -47,10 +47,10 @@ internal fun ProviderFilters(state: MusicState) {
     LaunchedEffect(videoSource, state.homeFilter) { if (videoSource) row.scrollToItem(0) }
     LazyRow(Modifier.fillMaxWidth().padding(top = 12.dp), state = row, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (videoSource) {
-            // Music is always the first chip, even before YouTube returns its category list; Feed is
-            // YouTube's own home feed, next to it.
+            // Keep the Music tab (our YouTube Music-style view) and present the rest like YouTube Home:
+            // "All" is the unfiltered feed, followed by YouTube's own category chips.
             item(key = "filter:music") { FilterChip(state.homeFilter?.equals("Music", ignoreCase = true) == true, { select("Music") }, label = { Text("Music") }) }
-            item(key = "filter:feed") { FilterChip(state.homeFilter == null, { select(null) }, label = { Text("Feed") }) }
+            item(key = "filter:all") { FilterChip(state.homeFilter == null, { select(null) }, label = { Text("All") }) }
             itemsIndexed(filters.filterNot { it.equals("music", ignoreCase = true) }, key = { i, title -> "filter:$i:$title" }) { _, title ->
                 FilterChip(state.homeFilter == title, { select(title) }, label = { Text(title) })
             }

@@ -178,7 +178,8 @@ async function tube() {
 }
 
 async function search(api, query, videos = false) {
-  const url = (() => { try { return new URL(query); } catch { return null; } })();
+  const q = String(query || '').trim();
+  const url = (() => { try { return new URL(q); } catch { return null; } })();
   if (url) {
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || !['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtu.be', 'www.youtube-nocookie.com'].includes(url.hostname)) throw failure('LINK', 'Choose a valid YouTube link.');
     const id = url.hostname.endsWith('youtu.be') ? url.pathname.slice(1) : url.searchParams.get('v') || (/^\/(shorts|embed|live)\//.test(url.pathname) ? url.pathname.split('/')[2] : null);
@@ -193,8 +194,11 @@ async function search(api, query, videos = false) {
       : (await api.music.getPlaylist(list)).contents?.map(track).filter(Boolean) || [];
     throw failure('LINK', 'Choose a YouTube video or playlist link.');
   }
-  const result = await api.music.search(query, { type: 'song' });
-  return (result.contents || []).flatMap(s => s.contents || [s]).map(track).filter(Boolean);
+  // General music search gives better relevance than forcing song-only; collect playable tracks.
+  const result = await api.music.search(q);
+  const seen = new Set();
+  return (result.contents || []).flatMap(s => s.contents || [s])
+    .map(track).filter(t => t && !seen.has(t.id) && seen.add(t.id));
 }
 async function prepareWebPlayback(api) {
   if (!savedSession()) return;
@@ -482,10 +486,14 @@ globalThis.musicCall = async (id, method, args) => {
       case 'search': {
         if (args.videos === true) {
           // Regular YouTube search (WEB client); videos only, playable audio.
-          const feed = await api.search(String(args.query || '').trim().slice(0, 200));
-          result = { tracks: (feed.results || []).map(videoTrack).filter(Boolean) }; break;
+          const q = String(args.query || '').trim().slice(0, 200);
+          const feed = await api.search(q);
+          const seen = new Set();
+          const pool = [...(feed.videos || []), ...(feed.results || [])];
+          const tracks = pool.map(videoTrack).filter(t => t && !seen.has(t.id) && seen.add(t.id));
+          result = { tracks }; break;
         }
-        result = { tracks: await search(api, args.query, args.videos === true) }; break;
+        result = { tracks: await search(api, args.query, false) }; break;
       }
       case 'resolve': {
         const rejected = Array.isArray(args.rejectedPaths) ? [...new Set(args.rejectedPaths.filter(p => PLAYBACK_PATHS.includes(p)))].sort() : [];
@@ -562,17 +570,46 @@ globalThis.musicCall = async (id, method, args) => {
       }
       case 'radio': {
         if (!/^[A-Za-z0-9_-]{11}$/.test(args.videoId)) throw failure('LINK', 'Choose a valid YouTube recording.');
-        const videos = args.videos === true;
-        let panel;
-        if (videos) {
-          // YouTube's autoplay "next" endpoint — related videos that play after the current one.
-          const info = await api.getInfo(args.videoId, { client: 'WEB' });
-          panel = { contents: info.watch_next_feed || [] };
-        } else {
-          panel = await api.music.getUpNext(args.videoId, true);
-        }
+        const musicContext = args.musicContext === true;
         const seen = new Set([args.videoId]);
-        result = { tracks: (panel?.contents || []).map(node => videos ? videoTrack(node) : track(audioVersion(node))).filter(t => t && !seen.has(t.id.slice(3)) && seen.add(t.id.slice(3))).slice(0, 50) }; break;
+        const unique = [];
+        const append = item => { if (item && !seen.has(item.id.slice(3)) && seen.add(item.id.slice(3))) unique.push(item); };
+        const collectMusic = async () => {
+          const panel = await api.music.getUpNext(args.videoId, true);
+          for (const node of panel?.contents || []) append(track(audioVersion(node)));
+        };
+        const collectWatchNext = async () => {
+          const collect = info => {
+            const feed = info?.watch_next_feed || [];
+            const autoplay = info?.autoplay?.video_id ? [{ type: 'Video', video_id: info.autoplay.video_id, title: info.autoplay.title, author: info.autoplay.author, thumbnails: info.autoplay.thumbnail, duration: info.autoplay.duration }] : [];
+            return [...autoplay, ...feed].map(node => videoTrack(node) || track(audioVersion(node))).filter(Boolean);
+          };
+          for (const t of collect(await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null))) append(t);
+          if (unique.length < 3) for (const t of collect(await api.getInfo(args.videoId).catch(() => null))) append(t);
+        };
+        if (musicContext) {
+          await collectMusic();
+        } else {
+          // Official autoplay follows the seed itself: Music category uses Music up-next; everything else
+          // uses YouTube's watch-next for the video.
+          const info = await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null);
+          const isMusic = info?.basic_info?.category === 'Music';
+          if (isMusic) await collectMusic();
+          else {
+            const collect = info2 => {
+              const feed = info2?.watch_next_feed || [];
+              const autoplay = info2?.autoplay?.video_id ? [{ type: 'Video', video_id: info2.autoplay.video_id, title: info2.autoplay.title, author: info2.autoplay.author, thumbnails: info2.autoplay.thumbnail, duration: info2.autoplay.duration }] : [];
+              return [...autoplay, ...feed].map(node => videoTrack(node) || track(audioVersion(node))).filter(Boolean);
+            };
+            for (const t of collect(info)) append(t);
+            if (unique.length < 3) for (const t of collect(await api.getInfo(args.videoId).catch(() => null))) append(t);
+          }
+        }
+        if (unique.length === 0) {
+          // If Music classification fails, the official watch-next is still the canonical regular context.
+          await collectWatchNext();
+        }
+        result = { tracks: unique.slice(0, 50) }; break;
       }
       case 'explore': {
         const page = await fetchBrowsePage(api, 'FEmusic_explore');
