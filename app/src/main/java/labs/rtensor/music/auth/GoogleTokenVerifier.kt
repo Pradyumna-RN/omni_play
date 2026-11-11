@@ -25,7 +25,13 @@ internal object GoogleTokenVerifier {
         val claims = JSONObject(String(bytes(parts[1]), Charsets.UTF_8))
         require(claims.optString("iss") in setOf("accounts.google.com", "https://accounts.google.com"))
         require(claims.optString("aud") == webClientId)
-        require(!claims.has("azp") || claims.optString("azp") in androidClientIds + webClientId)
+        // Registering a new signing certificate creates a new Android OAuth client whose ID this
+        // build cannot know in advance. Every client in the same Google Cloud project shares the
+        // numeric prefix of the web client, so accept the known clients and that project's IDs.
+        val project = webClientId.substringBefore('-')
+        val presenter = claims.optString("azp")
+        require(presenter.isEmpty() || presenter == webClientId || presenter in androidClientIds ||
+            presenter.startsWith("$project-"))
         require(claims.getLong("exp") > now && claims.getLong("iat") <= now + 120)
         require(claims.getString("nonce") == nonce && claims.optBoolean("email_verified", false))
         return GoogleProfile.parse(JSONObject().put("subject", claims.getString("sub")).put("email", claims.getString("email")).put("name", claims.optString("name")))

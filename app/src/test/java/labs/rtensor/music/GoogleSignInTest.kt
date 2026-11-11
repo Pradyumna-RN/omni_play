@@ -49,6 +49,12 @@ class GoogleSignInTest {
         assertNotNull(verify(token(claims().put("azp", "debug-android-client"))))
         assertNotNull(verify(token(claims().put("azp", "web-client"))))
     }
+    @Test fun anAndroidClientFromTheSameGoogleProjectIsAccepted() {
+        // A newly registered signing key gets a fresh Android client ID; it shares the web client's
+        // project prefix, which is the bound the verifier checks instead of a fixed list.
+        assertNotNull(verify(token(claims().put("azp", "web-fresh-android-client"))))
+        assertTrue(runCatching { verify(token(claims().put("azp", "another-project-client"))) }.isFailure)
+    }
     @Test fun modifiedClaimsCannotReuseAGenuineSignature() {
         val pieces = token().split('.')
         val forged = pieces[0] + "." + encode(claims().put("email", "attacker@example.test").toString().toByteArray()) + "." + pieces[2]

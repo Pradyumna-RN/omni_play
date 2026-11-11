@@ -7,6 +7,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.Dispatchers
@@ -37,8 +39,20 @@ class GoogleAccountSignIn(context: Context) {
 
     suspend fun select(activity: Activity): GoogleProfile {
         val nonce = Base64.encodeToString(ByteArray(32).also(SecureRandom()::nextBytes), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-        val option = GetSignInWithGoogleOption.Builder(webClient).setNonce(nonce).build()
-        val result = manager.getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build())
+        // Use the standard Google ID bottom sheet first: it lists every Google account on the
+        // phone. The "Sign in with Google" button option only offers accounts Google already
+        // associates with this app, so on a fresh install or an unregistered signing key it can
+        // close without an account and report a cancellation instead of the real reason.
+        val result = try {
+            manager.getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(
+                GetGoogleIdOption.Builder().setFilterByAuthorizedAccounts(false).setAutoSelectEnabled(false)
+                    .setServerClientId(webClient).setNonce(nonce).build()).build())
+        } catch (_: NoCredentialException) {
+            // No usable account on the device (none added, or re-authentication needed). The button
+            // flow can add one or send the person through Google's sign-in page.
+            manager.getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(
+                GetSignInWithGoogleOption.Builder(webClient).setNonce(nonce).build()).build())
+        }
         val credential = result.credential
         require(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
         val token = GoogleIdTokenCredential.createFrom(credential.data).idToken

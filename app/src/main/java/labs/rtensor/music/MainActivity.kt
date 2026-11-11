@@ -228,8 +228,19 @@ class MainActivity : ComponentActivity() {
                 if (changed || !model.state.value.account.connected) connectSelectedAccount(profile.email)
             // Dismissing the sheet and an internally cancelled request look the same here. Say so
             // instead of returning to Settings silently, so a failed attempt is never a dead end.
-            } catch (_: GetCredentialCancellationException) {
-                model.googleSelectionEnded("Google sign-in was closed before an account was confirmed. Retry, or use YouTube sign-in below.")
+            } catch (error: GetCredentialCancellationException) {
+                // Credential Manager reports a few unrelated failures as a cancellation: the person
+                // closing the sheet, an account that needs re-authentication, and a build whose
+                // signing key is not registered in Google Cloud. Keep the underlying detail so the
+                // failure is actionable instead of a dead end.
+                val detail = error.message.orEmpty()
+                model.googleSelectionEnded(when {
+                    Regex("""\[(10|28444)\]""").containsMatchIn(detail) ->
+                        "Google rejected this build's signing key (10). Register the app's SHA-1 in Google Cloud, or use YouTube sign-in below."
+                    Regex("""\[16\]""").containsMatchIn(detail) || detail.contains("reauth", ignoreCase = true) ->
+                        "This Google account needs to be signed in again on the phone. Open Android Settings, re-add the account, then retry or use YouTube sign-in below."
+                    else -> "Google sign-in was closed before an account was confirmed. Retry, or use YouTube sign-in below."
+                })
                 model.cancelAccountConnection()
             }
             catch (e: CancellationException) { model.googleSelectionEnded(); model.cancelAccountConnection(); throw e }
