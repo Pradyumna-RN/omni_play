@@ -502,6 +502,18 @@ globalThis.musicCall = async (id, method, args) => {
         const info = await api.getBasicInfo(args.videoId, { client: 'YTMUSIC' });
         result = emitMetadata(args.videoId, info); break;
       }
+      case 'report-play': {
+        // Write the recording into the listener's own YouTube history, the way its music client
+        // does after a song plays. Without this the account's Home feed never learns from what is
+        // played here, so it keeps returning the same recommendations however often it refreshes.
+        if (!/^[A-Za-z0-9_-]{11}$/.test(args.videoId)) throw failure('LINK', 'Choose a valid YouTube recording.');
+        if (!api.session.logged_in) { result = { reported: false, signedIn: false }; break; }
+        let info;
+        try { info = await api.music.getInfo(args.videoId); }
+        catch { info = await api.getInfo(args.videoId, { client: 'WEB' }); }
+        await info.addToWatchHistory();
+        result = { reported: true, signedIn: true }; break;
+      }
       case 'verify-session': result = await accountProfile(api); break;
       case 'home-videos': {
         // Regular YouTube (WEB client) Home: the listener's own recommended videos.

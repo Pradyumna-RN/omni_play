@@ -8,6 +8,14 @@ class YouTubeSource(context: Context) {
     suspend fun metadata(track: Track) {
         if (track.source == Source.YOUTUBE) runtime.call("metadata", JSONObject().put("videoId", track.id.removePrefix("yt:")))
     }
+    /**
+     * Record a song in the listener's YouTube history, so their own Home feed learns from what
+     * they play here. Signed-out listeners are ignored by the engine.
+     */
+    suspend fun reportPlay(track: Track): Boolean {
+        val videoId = track.id.removePrefix("yt:").takeIf { track.source == Source.YOUTUBE && it.matches(Regex("[A-Za-z0-9_-]{11}")) } ?: return false
+        return runtime.call("report-play", JSONObject().put("videoId", videoId)).optBoolean("reported")
+    }
     suspend fun suggestions(query: String): List<SearchSuggestion> {
         val data = runtime.call("suggestions", JSONObject().put("query", query)).getJSONArray("suggestions")
         return (0 until data.length()).map { i -> data.getJSONObject(i).let { SearchSuggestion(it.getString("text"), it.optJSONObject("track")?.let(Track::fromJson)) } }
