@@ -570,7 +570,7 @@ globalThis.musicCall = async (id, method, args) => {
       }
       case 'radio': {
         if (!/^[A-Za-z0-9_-]{11}$/.test(args.videoId)) throw failure('LINK', 'Choose a valid YouTube recording.');
-        const musicContext = args.musicContext === true;
+        const autoplayMode = args.autoplayMode || (args.musicContext === true ? 'music' : 'auto');
         const seen = new Set([args.videoId]);
         const unique = [];
         const append = item => { if (item && !seen.has(item.id.slice(3)) && seen.add(item.id.slice(3))) unique.push(item); };
@@ -587,27 +587,23 @@ globalThis.musicCall = async (id, method, args) => {
           for (const t of collect(await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null))) append(t);
           if (unique.length < 3) for (const t of collect(await api.getInfo(args.videoId).catch(() => null))) append(t);
         };
-        if (musicContext) {
+        if (autoplayMode === 'music') {
           await collectMusic();
+        } else if (autoplayMode === 'official') {
+          // YouTube Videos source Music tab: the official watch-next for this exact video.
+          await collectWatchNext();
         } else {
           // Official autoplay follows the seed itself: Music category uses Music up-next; everything else
           // uses YouTube's watch-next for the video.
           const info = await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null);
           const isMusic = info?.basic_info?.category === 'Music';
           if (isMusic) await collectMusic();
-          else {
-            const collect = info2 => {
-              const feed = info2?.watch_next_feed || [];
-              const autoplay = info2?.autoplay?.video_id ? [{ type: 'Video', video_id: info2.autoplay.video_id, title: info2.autoplay.title, author: info2.autoplay.author, thumbnails: info2.autoplay.thumbnail, duration: info2.autoplay.duration }] : [];
-              return [...autoplay, ...feed].map(node => videoTrack(node) || track(audioVersion(node))).filter(Boolean);
-            };
-            for (const t of collect(info)) append(t);
-            if (unique.length < 3) for (const t of collect(await api.getInfo(args.videoId).catch(() => null))) append(t);
-          }
-        }
-        if (unique.length === 0) {
-          // If Music classification fails, the official watch-next is still the canonical regular context.
-          await collectWatchNext();
+          else for (const t of (() => {
+            const feed = info?.watch_next_feed || [];
+            const autoplay = info?.autoplay?.video_id ? [{ type: 'Video', video_id: info.autoplay.video_id, title: info.autoplay.title, author: info.autoplay.author, thumbnails: info.autoplay.thumbnail, duration: info.autoplay.duration }] : [];
+            return [...autoplay, ...feed].map(node => videoTrack(node) || track(audioVersion(node))).filter(Boolean);
+          })()) append(t);
+          if (unique.length === 0) await collectWatchNext();
         }
         result = { tracks: unique.slice(0, 50) }; break;
       }
