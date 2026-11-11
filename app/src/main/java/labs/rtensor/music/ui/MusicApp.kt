@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.lazy.items
@@ -56,7 +57,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.*
@@ -2159,8 +2163,9 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
             LookChoice.SOFT, LookChoice.ROOM -> minOf(maxWidth - 40.dp, maxHeight * .37f).coerceAtLeast(150.dp)
             LookChoice.HUM -> minOf(maxWidth - 40.dp, maxHeight * .30f).coerceAtLeast(150.dp)
         }
-        // The queue continues right under the controls, so scrolling down shows what plays next.
-        // Hum pins the player: only the queue below it scrolls, so the cover and controls never move.
+        // The queue continues right under the controls, so scrolling up carries the cover and
+        // controls away and shows what plays next. Every look scrolls as one page: nothing is
+        // pinned, so the whole player moves out of the way instead of the list sliding under it.
         val playerTail: @Composable () -> Unit = {
                     RouteLabel(state.routeLabel)
                     if (showsAudioComparison(state)) {
@@ -2243,7 +2248,6 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                             TransportButton("Next", Glyph.Next, onNext, enabled = canSkip && hasNext)
                         }
                     }
-                    if (!look.hum) playerTail()
                 }
         }
         val queueItems: LazyListScope.() -> Unit = {
@@ -2269,14 +2273,9 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                 }
             }
         }
-        if (look.hum) Column(Modifier.fillMaxSize().padding(start = gutter, end = gutter, top = 10.dp)) {
-            playerBlock()
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 32.dp)) {
-                item(key = "player-tail") { Column { playerTail() } }
-                queueItems()
-            }
-        } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = gutter, end = gutter, top = 10.dp, bottom = 32.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = gutter, end = gutter, top = 10.dp, bottom = 32.dp)) {
             item(key = "player") { playerBlock() }
+            item(key = "player-tail") { playerTail() }
             queueItems()
         }
     }
@@ -2764,75 +2763,100 @@ private fun CoverDeck(track: Track, index: Int, previousTrack: Track?, nextTrack
             }
             .pointerInput(Unit) {
                 val tracker = VelocityTracker()
+                val touchSlop = viewConfiguration.touchSlop
                 // 0 until the gesture commits to an axis, then 1 sideways or 2 downwards.
                 var axis = 0
-                var travelX = 0f
-                var travelY = 0f
                 fun settleVertical() {
                     memory.motion = scope.launch {
                         animate(lift.floatValue, 0f, animationSpec = tween(if (reduced) 0 else SwapMs, easing = EmphasizedDecelerate)) { v, _ -> lift.floatValue = v }
                     }
                 }
-                detectDragGestures(
-                    onDragStart = {
-                        memory.motion?.cancel(); tracker.resetTracking()
-                        axis = 0; travelX = 0f; travelY = 0f
-                        lift.floatValue = 0f
-                        if (memory.dragOwner != currentId) { memory.dragOwner = currentId; drag.floatValue = 0f }
-                    },
-                    onDragEnd = {
-                        if (axis == 2) {
-                            val velocity = tracker.calculateVelocity().y
-                            val minimize = lift.floatValue > dismissAt || (velocity > flick && lift.floatValue > 0f)
-                            if (minimize) memory.motion = scope.launch {
-                                if (!reduced) animate(lift.floatValue, screenHeight, animationSpec = tween(220, easing = EmphasizedAccelerate)) { v, _ -> lift.floatValue = v }
-                                else lift.floatValue = screenHeight
-                                onMinimize()
-                            } else settleVertical()
-                        } else {
-                            val x = drag.floatValue
-                            val v = tracker.calculateVelocity().x
-                            val goNext = allowNext && (x < -width / 3 || (v < -flick && x < 0))
-                            val goPrevious = allowPrevious && (x > width / 3 || (v > flick && x > 0))
-                            memory.motion = scope.launch {
-                                if (goNext || goPrevious) {
-                                    val thrown = currentId
-                                    memory.thrownFor = thrown
-                                    slide(if (goNext) -width * 1.3f else width * 1.3f, 160, EmphasizedAccelerate)
-                                    if (goNext) next() else previous()
-                                    // If the player never moves on, bring the card back.
-                                    delay(1200)
-                                    if (memory.thrownFor == thrown) { memory.thrownFor = ""; slide(0f, SwapMs, EmphasizedDecelerate) }
-                                } else slide(0f, SwapMs, EmphasizedDecelerate)
-                            }
-                        }
-                    },
-                    onDragCancel = {
-                        if (axis == 2) settleVertical()
-                        else memory.motion = scope.launch { slide(0f, SwapMs, EmphasizedDecelerate) }
-                    },
-                ) { change, delta ->
-                    tracker.addPosition(change.uptimeMillis, change.position)
-                    if (axis == 0) {
-                        travelX += delta.x
-                        travelY += delta.y
-                        if (abs(travelX) > 4f || abs(travelY) > 4f) axis = if (abs(travelY) > abs(travelX)) 2 else 1
-                    }
+                fun applyDelta(delta: Float) {
                     if (axis == 2) {
-                        // Downwards is the way back to the mini player; an upward drag on the cover
-                        // is left alone so the queue behind it can scroll.
-                        if (delta.y >= 0f || lift.floatValue > 0f) {
-                            change.consume()
-                            lift.floatValue = (lift.floatValue + delta.y).coerceAtLeast(0f)
-                        }
+                        // Downwards is the way back to the mini player.
+                        if (delta >= 0f || lift.floatValue > 0f) lift.floatValue = (lift.floatValue + delta).coerceAtLeast(0f)
                     } else {
-                        // Horizontal axis, or still deciding: the deck takes the drag.
-                        change.consume()
                         val x = drag.floatValue
                         // Resist past the edge when there is nothing to swipe to.
-                        val blocked = (x + delta.x < 0 && !allowNext) || (x + delta.x > 0 && !allowPrevious)
-                        drag.floatValue = x + if (blocked) delta.x * .2f else delta.x
+                        val blocked = (x + delta < 0 && !allowNext) || (x + delta > 0 && !allowPrevious)
+                        drag.floatValue = x + if (blocked) delta * .2f else delta
                     }
+                }
+                fun release() {
+                    if (axis == 2) {
+                        val velocity = tracker.calculateVelocity().y
+                        val minimize = lift.floatValue > dismissAt || (velocity > flick && lift.floatValue > 0f)
+                        if (minimize) memory.motion = scope.launch {
+                            if (!reduced) animate(lift.floatValue, screenHeight, animationSpec = tween(220, easing = EmphasizedAccelerate)) { v, _ -> lift.floatValue = v }
+                            else lift.floatValue = screenHeight
+                            onMinimize()
+                        } else settleVertical()
+                    } else {
+                        val x = drag.floatValue
+                        val v = tracker.calculateVelocity().x
+                        val goNext = allowNext && (x < -width / 3 || (v < -flick && x < 0))
+                        val goPrevious = allowPrevious && (x > width / 3 || (v > flick && x > 0))
+                        memory.motion = scope.launch {
+                            if (goNext || goPrevious) {
+                                val thrown = currentId
+                                memory.thrownFor = thrown
+                                slide(if (goNext) -width * 1.3f else width * 1.3f, 160, EmphasizedAccelerate)
+                                if (goNext) next() else previous()
+                                // If the player never moves on, bring the card back.
+                                delay(1200)
+                                if (memory.thrownFor == thrown) { memory.thrownFor = ""; slide(0f, SwapMs, EmphasizedDecelerate) }
+                            } else slide(0f, SwapMs, EmphasizedDecelerate)
+                        }
+                    }
+                }
+                // A hand-written detector, because detectDragGestures consumes every drag it sees.
+                // Upward drags belong to the page underneath: leaving them unconsumed lets the
+                // player's cover, controls and queue scroll as one page instead of pinning the
+                // cover. Sideways drags turn the deck and a downward drag minimises the player.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    tracker.resetTracking()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    axis = 0
+                    var travelX = 0f
+                    var travelY = 0f
+                    var started = false
+                    var lifted = false
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (!started) {
+                            if (change.isConsumed) break
+                            val dx = change.positionChange().x
+                            val dy = change.positionChange().y
+                            travelX += dx; travelY += dy
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            if (abs(travelX) > touchSlop || abs(travelY) > touchSlop) {
+                                axis = if (abs(travelY) > abs(travelX)) 2 else 1
+                                // Started upwards: the page takes it, so do not consume.
+                                if (axis == 2 && travelY < 0f) return@awaitEachGesture
+                                started = true
+                                memory.motion?.cancel()
+                                lift.floatValue = 0f
+                                if (memory.dragOwner != currentId) { memory.dragOwner = currentId; drag.floatValue = 0f }
+                                change.consume()
+                                // Drop the slop, so the card does not jump when the drag starts.
+                                val past = if (axis == 2) travelY - Math.signum(travelY) * touchSlop
+                                else travelX - Math.signum(travelX) * touchSlop
+                                applyDelta(past)
+                            }
+                        } else {
+                            val dx = change.positionChange().x
+                            val dy = change.positionChange().y
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            change.consume()
+                            applyDelta(if (axis == 2) dy else dx)
+                        }
+                        if (change.changedToUpIgnoreConsumed()) { lifted = true; break }
+                    }
+                    if (!started) return@awaitEachGesture
+                    if (lifted) release()
+                    else if (axis == 2) settleVertical()
+                    else memory.motion = scope.launch { slide(0f, SwapMs, EmphasizedDecelerate) }
                 }
             }
             .semantics {
