@@ -126,6 +126,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import labs.rtensor.music.recommendations.RecommendationEngine
 import labs.rtensor.music.data.Recommender
 import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
@@ -545,9 +549,13 @@ fun MusicApp(
                 topBar = {
                     OnPlayerTones(Modifier.background(tones?.top ?: Color.Transparent)) {
                         AppHeader(page, searchOpen, onHome = { navigate("home") }, onCloseSearch = { searchOpen = false; if (state.query.isNotEmpty()) onQuery(""); keyboard?.hide() }, onSettings = { navigate("settings") }, onBack = ::goBack,
-                            videoHome = state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO && page == "home" &&
+                            videoHome = state.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO && page == "home" &&
                                 state.homeFilter?.equals("music", ignoreCase = true) != true,
-                            onSearchRequest = { searchOpen = true }) { SearchBar(state, onQuery, onSearch, searchFocus, Modifier.weight(1f)) }
+                            onSearchRequest = { searchOpen = true },
+                            recommendationEngine = state.recommendationEngine,
+                            spotifyConnected = state.spotifyAccount.connected,
+                            onRecommendationEngine = onRecommendationEngine,
+                            onConnectSpotify = onConnectSpotify) { SearchBar(state, onQuery, onSearch, searchFocus, Modifier.weight(1f)) }
                     }
                 },
                 bottomBar = {
@@ -699,7 +707,10 @@ fun MusicApp(
 
 @Composable
 private fun AppHeader(page: String, searchOpen: Boolean, onCloseSearch: () -> Unit, onHome: () -> Unit, onSettings: () -> Unit, onBack: () -> Unit,
-    videoHome: Boolean = false, onSearchRequest: () -> Unit = {}, search: @Composable RowScope.() -> Unit) {
+    videoHome: Boolean = false, onSearchRequest: () -> Unit = {},
+    recommendationEngine: RecommendationEngine = RecommendationEngine.YOUTUBE, spotifyConnected: Boolean = false,
+    onRecommendationEngine: (RecommendationEngine) -> Unit = {}, onConnectSpotify: () -> Unit = {},
+    search: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (page in listOf("now", "settings", "collection", "provider-feed", "feed-section")) {
@@ -720,7 +731,8 @@ private fun AppHeader(page: String, searchOpen: Boolean, onCloseSearch: () -> Un
         } else if (videoHome) {
             // YouTube videos Home mirrors YouTube's app bar: the wordmark on the left, then search
             // and the account target on the right. The search field expands in place when opened.
-            AppWordmark(page, onHome)
+            if (LocalLook.current.hum) HumWordmark(page, onHome, recommendationEngine, spotifyConnected,
+                onRecommendationEngine, onConnectSpotify) else AppWordmark(page, onHome)
             if (searchOpen) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     search()
@@ -739,7 +751,10 @@ private fun AppHeader(page: String, searchOpen: Boolean, onCloseSearch: () -> Un
             if (humSearch) {
                 // The dock's search lifts to the top and becomes this field; closing sends it back down.
                 AnimatedVisibility(!searchOpen, enter = if (calm) EnterTransition.None else fadeIn(tween(EnterMs, 80)) + expandHorizontally(tween(EnterMs)),
-                    exit = if (calm) ExitTransition.None else fadeOut(tween(QuickMs)) + shrinkHorizontally(tween(ExitMs))) { AppWordmark(page, onHome) }
+                    exit = if (calm) ExitTransition.None else fadeOut(tween(QuickMs)) + shrinkHorizontally(tween(ExitMs))) {
+                        if (LocalLook.current.hum) HumWordmark(page, onHome, recommendationEngine, spotifyConnected,
+                            onRecommendationEngine, onConnectSpotify) else AppWordmark(page, onHome)
+                    }
                 Box(Modifier.weight(1f)) {
                     androidx.compose.animation.AnimatedVisibility(searchOpen, Modifier.fillMaxWidth(),
                         enter = if (calm) EnterTransition.None else slideInVertically(tween(320, easing = EmphasizedDecelerate)) { it * 12 } + fadeIn(tween(QuickMs)),
@@ -784,6 +799,124 @@ private fun AppWordmark(page: String, onHome: () -> Unit) {
             Text("M", style = DisplayStyle, fontSize = 24.sp, lineHeight = 22.sp)
             Spacer(Modifier.height(3.dp))
             Box(Modifier.width(14.dp).height(4.dp).clip(if (LocalLook.current.classic) RectangleShape else RoundedCornerShape(2.dp)).background(LocalAccent.current.accent))
+        }
+    }
+}
+
+/**
+ * The Hum wordmark is also the recommendation-source control on Home. Tapping it opens a small
+ * menu anchored to the logo; elsewhere in the app it still goes Home.
+ */
+@Composable
+private fun HumWordmark(page: String, onHome: () -> Unit, engine: RecommendationEngine,
+    spotifyConnected: Boolean, onEngine: (RecommendationEngine) -> Unit, onConnectSpotify: () -> Unit) {
+    val interactive = page == "home"
+    val reduced = LocalReducedMotion.current
+    var open by remember { mutableStateOf(false) }
+    var hosted by remember { mutableStateOf(false) }
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(open) {
+        if (open) {
+            hosted = true
+            if (reduced) progress.snapTo(1f)
+            else {
+                progress.snapTo(0f)
+                progress.animateTo(1f, spring(dampingRatio = 1f, stiffness = 800f))
+            }
+        } else if (hosted) {
+            if (reduced) progress.snapTo(0f) else progress.animateTo(0f, tween(120, easing = FastOutLinearInEasing))
+            hosted = false
+        }
+    }
+    Box {
+        Column(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(RectangleShape)
+            .clickable { if (interactive) open = true else onHome() }
+            .padding(horizontal = 6.dp, vertical = 8.dp)
+            .semantics {
+                contentDescription = if (interactive) "Recommendation source, ${engine.label}. Open menu" else "Music, go home"
+                selected = page == "home"
+            }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("hum", fontFamily = HumDisplay, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, lineHeight = 22.sp, letterSpacing = (-.03).em)
+                Box(Modifier.padding(start = 1.dp, bottom = 3.dp).size(6.dp).background(LocalAccent.current.accent, CircleShape))
+                if (interactive) Icon(Icons.Outlined.KeyboardArrowDown, null,
+                    Modifier.padding(start = 1.dp, bottom = 1.dp).size(13.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f))
+            }
+        }
+        if (hosted) {
+            val density = LocalDensity.current
+            Popup(
+                popupPositionProvider = remember(density) { HumMenuPositionProvider(8.dp, density) },
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                HumSourceMenu(engine, spotifyConnected, onEngine, onConnectSpotify,
+                    Modifier.graphicsLayer {
+                        alpha = progress.value
+                        scaleX = .94f + .06f * progress.value
+                        scaleY = .94f + .06f * progress.value
+                        transformOrigin = TransformOrigin(0f, 0f)
+                    }) { open = false }
+            }
+        }
+    }
+}
+
+/** Keeps the source menu under the logo, flipping above it only when the window is too short. */
+private class HumMenuPositionProvider(private val gap: Dp, private val density: Density) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
+        layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val inset = with(density) { 8.dp.roundToPx() }
+        val gapPx = with(density) { gap.roundToPx() }
+        val maxX = (windowSize.width - popupContentSize.width - inset).coerceAtLeast(inset)
+        val x = (anchorBounds.left - with(density) { 8.dp.roundToPx() }).coerceIn(inset, maxX)
+        val below = anchorBounds.bottom + gapPx
+        val y = if (below + popupContentSize.height <= windowSize.height - inset) below
+            else (anchorBounds.top - gapPx - popupContentSize.height).coerceAtLeast(inset)
+        return IntOffset(x, y)
+    }
+}
+
+/** The source list itself: a compact card that names the active source and switches in one tap. */
+@Composable
+private fun HumSourceMenu(engine: RecommendationEngine, spotifyConnected: Boolean,
+    onEngine: (RecommendationEngine) -> Unit, onConnectSpotify: () -> Unit,
+    modifier: Modifier = Modifier, onClose: () -> Unit) {
+    val look = LocalLook.current
+    val accent = LocalAccent.current.accent
+    val shape = look.card
+    Surface(modifier = modifier.widthIn(min = 236.dp, max = 300.dp), shape = shape,
+        color = MaterialTheme.colorScheme.surface, shadowElevation = 18.dp,
+        border = BorderStroke(.5.dp, MaterialTheme.colorScheme.outline)) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            Text("RECOMMENDATION SOURCE", fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                letterSpacing = .1.em, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 8.dp))
+            RecommendationEngine.entries.forEach { option ->
+                val selected = option == engine
+                val available = option != RecommendationEngine.SPOTIFY || spotifyConnected
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .padding(horizontal = 8.dp)
+                    .clip(if (look.classic) RectangleShape else RoundedCornerShape(12.dp))
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = {
+                        onClose()
+                        if (available) onEngine(option) else onConnectSpotify()
+                    })
+                    .padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(
+                        if (selected) accent else MaterialTheme.colorScheme.outline))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(option.label, fontSize = 15.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!available) Text("Connect Spotify", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (selected) Icon(Icons.Outlined.Check, "Selected", Modifier.size(18.dp), tint = accent)
+                }
+            }
         }
     }
 }
