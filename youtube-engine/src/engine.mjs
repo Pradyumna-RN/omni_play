@@ -570,59 +570,40 @@ globalThis.musicCall = async (id, method, args) => {
       }
       case 'radio': {
         if (!/^[A-Za-z0-9_-]{11}$/.test(args.videoId)) throw failure('LINK', 'Choose a valid YouTube recording.');
-        const autoplayMode = args.autoplayMode || (args.musicContext === true ? 'music' : 'autoplay');
+        const autoplayMode = args.autoplayMode || (args.musicContext === true ? 'music' : 'auto');
         const seen = new Set([args.videoId]);
         const unique = [];
         const append = item => { if (item && !seen.has(item.id.slice(3)) && seen.add(item.id.slice(3))) unique.push(item); };
-        if (autoplayMode === 'music') {
-          // YouTube Music's own up-next panel (the Music source keeps its automix).
+        const collectMusic = async () => {
           const panel = await api.music.getUpNext(args.videoId, true);
           for (const node of panel?.contents || []) append(track(audioVersion(node)));
+        };
+        const collectWatchNext = async () => {
+          const collect = info => {
+            const feed = info?.watch_next_feed || [];
+            const autoplay = info?.autoplay?.video_id ? [{ type: 'Video', video_id: info.autoplay.video_id, title: info.autoplay.title, author: info.autoplay.author, thumbnails: info.autoplay.thumbnail, duration: info.autoplay.duration }] : [];
+            return [...autoplay, ...feed].map(node => videoTrack(node) || track(audioVersion(node))).filter(Boolean);
+          };
+          for (const t of collect(await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null))) append(t);
+          if (unique.length < 3) for (const t of collect(await api.getInfo(args.videoId).catch(() => null))) append(t);
+        };
+        if (autoplayMode === 'music') {
+          await collectMusic();
+        } else if (autoplayMode === 'official') {
+          // YouTube Videos source Music tab: the official watch-next for this exact video.
+          await collectWatchNext();
         } else {
-          // YouTube Videos: read the watch page's own /next response, like the website does.
-          // twoColumnWatchNextResults.autoplay is the video YouTube itself continues with.
-          const nextPage = async id => (await api.actions.execute('/next', { videoId: id }))?.data?.contents?.twoColumnWatchNextResults || null;
-          const autoplayPick = two => two?.autoplay?.autoplay?.sets?.[0]?.autoplayVideo?.watchEndpoint?.videoId || '';
-          const lockups = two => (two?.secondaryResults?.secondaryResults?.results || []).map(row => row.lockupViewModel).filter(Boolean);
-          const seconds = value => String(value || '').split(':').reduce((total, part) => total * 60 + (parseInt(part.replace(/\D/g, ''), 10) || 0), 0);
-          const lockupTrack = lockup => {
-            const id = lockup?.contentId || '';
-            if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
-            const title = lockup?.metadata?.lockupMetadataViewModel?.title?.content || '';
-            if (!title) return null;
-            const thumb = lockup?.contentImage?.thumbnailViewModel?.image?.sources || [];
-            const badges = lockup?.contentImage?.thumbnailViewModel?.overlays?.[0]?.thumbnailBottomOverlayViewModel?.badges || [];
-            const badge = badges.map(entry => entry.thumbnailBadgeViewModel?.text || '').find(text => /^\d+(:\d+)+$/.test(text)) || '';
-            const owner = lockup?.metadata?.lockupMetadataViewModel?.image?.decoratedAvatarViewModel?.a11yLabel || '';
-            return { id: 'yt:' + id, title, artist: owner.replace(/^Go to channel\s+/i, ''),
-              artwork: largestArtwork(thumb), durationMs: seconds(badge) * 1000, source: 'YOUTUBE',
-              url: 'https://www.youtube.com/watch?v=' + id };
-          };
-          const pageTrack = (two, id) => {
-            const contents = two?.results?.results?.contents || [];
-            const primary = contents.find(entry => entry.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer;
-            const secondary = contents.find(entry => entry.videoSecondaryInfoRenderer)?.videoSecondaryInfoRenderer;
-            const title = (primary?.title?.runs || []).map(run => run.text).join('') || primary?.title?.simpleText || '';
-            if (!title) return null;
-            const owner = secondary?.owner?.videoOwnerRenderer;
-            const artist = (owner?.title?.runs || []).map(run => run.text).join('') || '';
-            return { id: 'yt:' + id, title, artist, artwork: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg',
-              durationMs: 0, source: 'YOUTUBE', url: 'https://www.youtube.com/watch?v=' + id };
-          };
-          let page = await nextPage(args.videoId).catch(() => null);
-          let next = autoplayPick(page);
-          for (let step = 0; step < 8 && next && !seen.has(next); step++) {
-            const side = lockups(page).find(lockup => lockup.contentId === next);
-            const nextData = await nextPage(next).catch(() => null);
-            append((side && lockupTrack(side)) || (nextData && pageTrack(nextData, next)));
-            page = nextData;
-            next = autoplayPick(nextData);
-          }
-          if (unique.length === 0) {
-            // A video without an autoplay pick still has the official watch-next list.
-            const info = await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null);
-            for (const node of info?.watch_next_feed || []) append(videoTrack(node) || track(audioVersion(node)));
-          }
+          // Official autoplay follows the seed itself: Music category uses Music up-next; everything else
+          // uses YouTube's watch-next for the video.
+          const info = await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null);
+          const isMusic = info?.basic_info?.category === 'Music';
+          if (isMusic) await collectMusic();
+          else for (const t of (() => {
+            const feed = info?.watch_next_feed || [];
+            const autoplay = info?.autoplay?.video_id ? [{ type: 'Video', video_id: info.autoplay.video_id, title: info.autoplay.title, author: info.autoplay.author, thumbnails: info.autoplay.thumbnail, duration: info.autoplay.duration }] : [];
+            return [...autoplay, ...feed].map(node => videoTrack(node) || track(audioVersion(node))).filter(Boolean);
+          })()) append(t);
+          if (unique.length === 0) await collectWatchNext();
         }
         result = { tracks: unique.slice(0, 50) }; break;
       }
