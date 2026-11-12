@@ -41,7 +41,9 @@ data class Track(
             source = runCatching { Source.valueOf(o.optString("source")) }.getOrDefault(Source.YOUTUBE),
             spotifyId = o.optString("spotifyId").takeIf { it.matches(SpotifyId) }.orEmpty(),
             playlistItemId = o.optString("playlistItemId"),
-            isMusic = o.optBoolean("music", true),
+            // Legacy tracks saved before Smart Downloads distinguished songs from videos have no
+            // `music` key; they are treated as not music. Everything written by this build carries the flag explicitly.
+            isMusic = o.optBoolean("music", false),
         )
     }
 }

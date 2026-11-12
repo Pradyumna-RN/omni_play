@@ -1224,6 +1224,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 mutable.update { it.copy(smartDownloadsBusy = true, smartDownloadsMessage = null) }
                 val min = mutable.value.smartDownloadsMin
                 val max = mutable.value.smartDownloadsMax.coerceAtLeast(min)
+                // Regular videos a previous build kept as "smart" downloads are not music: drop them.
+                val pruned = mutable.value.downloads.filter { it.smart && !it.track.isMusic }
+                pruned.forEach { downloadsHolder.manager.remove(it.track) }
+                if (pruned.isNotEmpty()) actionMessage("Removed ${pruned.size} ${if (pruned.size == 1) "video" else "videos"} that Smart Downloads had kept")
                 val seen = mutableSetOf<String>()
                 val candidates = mutableListOf<Track>()
                 fun add(track: Track) {

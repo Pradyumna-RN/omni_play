@@ -83,11 +83,11 @@ class YouTubeSource(context: Context) {
         runtime.call("confirm-playback", JSONObject().put("videoId", videoId).put("playbackPath", path))
     }
 
-    /** Maps engine tracks; regular-YouTube (non-music) results are tagged so Smart Downloads leaves them out. */
+    /** Maps engine tracks; regular-YouTube results are tagged so Smart Downloads leaves them out. */
     private fun tracks(data: JSONObject, music: Boolean = true): List<Track> {
         val items = data.getJSONArray("tracks")
         return (0 until items.length()).map { i ->
-            Track.fromJson(items.getJSONObject(i)).let { track -> if (music) track else track.copy(isMusic = false) }
+            Track.fromJson(items.getJSONObject(i)).copy(isMusic = music)
         }
     }
 

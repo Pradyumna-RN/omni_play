@@ -15,11 +15,14 @@ import org.robolectric.annotation.Config
 class TrackJsonTest {
     private fun json(spotifyId: String) = JSONObject().put("id", "x").put("title", "T").put("url", "u").put("spotifyId", spotifyId)
 
-    @Test fun trackMusicFlagRoundTripsAndDefaultsToTrue() {
+    @Test fun trackMusicFlagRoundTripsAndDefaultsToFalse() {
         val video = Track("yt:video", "V", "A", "https://www.youtube.com/watch?v=video", isMusic = false)
         assertFalse(Track.fromJson(video.json()).isMusic)
+        val song = Track("yt:song", "S", "A", "https://music.youtube.com/watch?v=song", isMusic = true)
+        assertTrue(Track.fromJson(song.json()).isMusic)
+        // Tracks saved before the flag existed read as not music, so Smart Downloads leaves them out.
         val plain = Track.fromJson(JSONObject().put("id", "x").put("title", "T").put("url", "u"))
-        assertTrue(plain.isMusic)
+        assertFalse(plain.isMusic)
     }
 
     @Test fun onlyWellFormedSpotifyIdsSurviveReading() {

@@ -2121,34 +2121,23 @@ private fun SmartDownloadsSection(state: MusicState, onSmartDownloads: (Boolean)
             modifier = Modifier.semantics { contentDescription = "Smart downloads" })
     }
     if (state.smartDownloads) {
-        val minPick = remember(state.smartDownloadsMin) { mutableIntStateOf(state.smartDownloadsMin) }
-        val maxPick = remember(state.smartDownloadsMax) { mutableIntStateOf(state.smartDownloadsMax) }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            val range = remember(state.smartDownloadsMin, state.smartDownloadsMax) {
+                mutableStateOf(state.smartDownloadsMin.toFloat()..state.smartDownloadsMax.toFloat()) }
+            val shownMin = range.value.start.toInt()
+            val shownMax = range.value.endInclusive.toInt()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Keep between", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                IconButton(onClick = { minPick.value = (minPick.value - 1).coerceAtLeast(1).coerceAtMost(maxPick.value) }) {
-                    Icon(Glyph.Remove, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text("${minPick.value}", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(32.dp))
-                IconButton(onClick = { minPick.value = (minPick.value + 1).coerceAtMost(maxPick.value).coerceAtMost(200) }) {
-                    Icon(Glyph.Add, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text("$shownMin – $shownMax songs", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("and at most", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                IconButton(onClick = { maxPick.value = (maxPick.value - 1).coerceAtLeast(minPick.value).coerceAtMost(200) }) {
-                    Icon(Glyph.Remove, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text("${maxPick.value}", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(32.dp))
-                IconButton(onClick = { maxPick.value = (maxPick.value + 1).coerceAtLeast(minPick.value).coerceAtMost(200) }) {
-                    Icon(Glyph.Add, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Button(onClick = { onSmartDownloadsRange(minPick.value, maxPick.value) }, modifier = Modifier.fillMaxWidth(), shape = ButtonShape,
-                enabled = minPick.value != state.smartDownloadsMin || maxPick.value != state.smartDownloadsMax) {
-                Text("Apply range", fontSize = 14.sp)
-            }
-            state.smartDownloadsMessage?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)) }
+            RangeSlider(
+                value = range.value,
+                onValueChange = { range.value = it },
+                onValueChangeFinished = { onSmartDownloadsRange(range.value.start.toInt(), range.value.endInclusive.toInt()) },
+                valueRange = 1f..200f,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            )
+            state.smartDownloadsMessage?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
             if (state.smartDownloadsBusy) LoadingLine(true, state.reducedMotion)
         }
     }
