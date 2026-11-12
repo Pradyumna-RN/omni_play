@@ -537,11 +537,16 @@ globalThis.musicCall = async (id, method, args) => {
         else {
           page = await api.getHomeFeed(); filters = page.filters || []; selected = args.filter || null;
           if (selected) {
-            // A signed-out session has no category chips; fall back to the unfiltered home instead
-            // of failing the whole feed when the Music tab asks for its category.
-            if (!filters.length) selected = null;
-            else if (!filters.includes(selected)) throw failure('FEED_FILTER', 'This YouTube category is no longer available. Choose Feed to load the current categories.');
-            else page = await page.applyFilter(selected);
+            // YouTube can drop or rename its category chips between sessions. Match the requested
+            // chip case-insensitively; if it is gone, show the unfiltered Home instead of failing
+            // the whole feed when the Music tab asks for its category.
+            const match = filters.find(value => String(value).trim().toLowerCase() === String(selected).trim().toLowerCase()) || null;
+            if (!match) selected = null;
+            else {
+              selected = match;
+              try { page = await page.applyFilter(selected); }
+              catch { selected = null; page = await api.getHomeFeed(); filters = page.filters || []; }
+            }
           }
         }
         if (!standalone && request === videoFeedRequest) { advanceHomeCursor(videoCursors, page, !!args.more); videoFeed = page; }
@@ -559,8 +564,13 @@ globalThis.musicCall = async (id, method, args) => {
         else {
           page = await api.music.getHomeFeed(); filters = page.filters || []; selected = args.filter || null;
           if (selected) {
-            if (!filters.includes(selected)) throw failure('FEED_FILTER', 'This YouTube Music category is no longer available. Choose All to load the current categories.');
-            page = await page.applyFilter(selected);
+            const match = filters.find(value => String(value).trim().toLowerCase() === String(selected).trim().toLowerCase()) || null;
+            if (!match) selected = null;
+            else {
+              selected = match;
+              try { page = await page.applyFilter(selected); }
+              catch { selected = null; page = await api.music.getHomeFeed(); filters = page.filters || []; }
+            }
           }
         }
         if (request === feedRequest) { advanceHomeCursor(homeCursors, page, !!args.more); homeFeed = page; homeFilters = filters; activeHomeFilter = selected; }
