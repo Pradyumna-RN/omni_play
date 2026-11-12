@@ -656,8 +656,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun providerRadio(seed: Track, exclude: Collection<String> = emptyList()): List<Track> =
         if (mutable.value.recommendationEngine == RecommendationEngine.SPOTIFY) spotify.radio(seed, exclude)
         else youtube.radio(seed, exclude, videos = mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO,
-            musicContext = mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE ||
-                mutable.value.homeFilter?.equals("music", ignoreCase = true) == true)
+            // YouTube Music keeps its own automix. The YouTube videos source follows the website's
+            // autoplay choice for the played video instead of the sidebar list or the Music automix.
+            autoplayMode = if (mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO) "official" else "music")
     fun beginSpotifySignIn() { spotify.connecting() }
     /** Every way out of Spotify sign-in leaves a result in Settings: connected, or a reason. */
     fun completeSpotifySignIn(success: Boolean, problem: String? = null) {
