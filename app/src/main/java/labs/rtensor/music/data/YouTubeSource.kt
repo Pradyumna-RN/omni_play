@@ -30,8 +30,8 @@ class YouTubeSource(context: Context) {
     suspend fun homeVideos(more: Boolean = false, filter: String? = null, standalone: Boolean = false): HomeFeed {
         return feed(runtime.call("home-videos", JSONObject().put("more", more).put("filter", filter).put("standalone", standalone)))
     }
-    /** YouTube Music's radio for a song: the same up-next mix its own player continues with. */
-    suspend fun radio(track: Track, exclude: Collection<String> = emptyList(), videos: Boolean = false, autoplayMode: String = "official"): List<Track> {
+    /** YouTube's radio for a song: the same up-next mix its own player continues with. */
+    suspend fun radio(track: Track, exclude: Collection<String> = emptyList(), videos: Boolean = false, autoplayMode: String = "auto"): List<Track> {
         if (track.source != Source.YOUTUBE) return emptyList()
         val videoId = track.id.removePrefix("yt:").takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) } ?: return emptyList()
         val skip = exclude.toSet() + track.id

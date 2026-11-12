@@ -570,20 +570,40 @@ globalThis.musicCall = async (id, method, args) => {
       }
       case 'radio': {
         if (!/^[A-Za-z0-9_-]{11}$/.test(args.videoId)) throw failure('LINK', 'Choose a valid YouTube recording.');
-        const autoplayMode = args.autoplayMode || (args.musicContext === true ? 'music' : 'official');
+        const autoplayMode = args.autoplayMode || (args.musicContext === true ? 'music' : 'auto');
         const seen = new Set([args.videoId]);
         const unique = [];
         const append = item => { if (item && !seen.has(item.id.slice(3)) && seen.add(item.id.slice(3))) unique.push(item); };
-        if (autoplayMode === 'music') {
-          // YouTube Music's own up-next panel (the Music source keeps its automix).
+        const collectMusic = async () => {
           const panel = await api.music.getUpNext(args.videoId, true);
           for (const node of panel?.contents || []) append(track(audioVersion(node)));
+        };
+        const collectWatchNext = async () => {
+          const collect = info => {
+            const feed = info?.watch_next_feed || [];
+            const autoplay = info?.autoplay?.video_id ? [{ type: 'Video', video_id: info.autoplay.video_id, title: info.autoplay.title, author: info.autoplay.author, thumbnails: info.autoplay.thumbnail, duration: info.autoplay.duration }] : [];
+            return [...autoplay, ...feed].map(node => videoTrack(node) || track(audioVersion(node))).filter(Boolean);
+          };
+          for (const t of collect(await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null))) append(t);
+          if (unique.length < 3) for (const t of collect(await api.getInfo(args.videoId).catch(() => null))) append(t);
+        };
+        if (autoplayMode === 'music') {
+          await collectMusic();
+        } else if (autoplayMode === 'official') {
+          // YouTube Videos source Music tab: the official watch-next for this exact video.
+          await collectWatchNext();
         } else {
-          // YouTube Videos: the watch page's /next response is what the website continues with.
+          // Official autoplay follows the seed itself: Music category uses Music up-next; everything else
+          // uses YouTube's watch-next for the video.
           const info = await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null);
-          let feed = info?.watch_next_feed || [];
-          if (!feed.length) feed = (await api.getInfo(args.videoId).catch(() => null))?.watch_next_feed || [];
-          for (const node of feed) append(videoTrack(node) || track(audioVersion(node)));
+          const isMusic = info?.basic_info?.category === 'Music';
+          if (isMusic) await collectMusic();
+          else for (const t of (() => {
+            const feed = info?.watch_next_feed || [];
+            const autoplay = info?.autoplay?.video_id ? [{ type: 'Video', video_id: info.autoplay.video_id, title: info.autoplay.title, author: info.autoplay.author, thumbnails: info.autoplay.thumbnail, duration: info.autoplay.duration }] : [];
+            return [...autoplay, ...feed].map(node => videoTrack(node) || track(audioVersion(node))).filter(Boolean);
+          })()) append(t);
+          if (unique.length === 0) await collectWatchNext();
         }
         result = { tracks: unique.slice(0, 50) }; break;
       }
