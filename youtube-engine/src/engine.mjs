@@ -588,34 +588,35 @@ globalThis.musicCall = async (id, method, args) => {
           const panel = await api.music.getUpNext(args.videoId, true);
           for (const node of panel?.contents || []) append(track(audioVersion(node)));
         };
-        // The videos source never uses YouTube Music: music-video autoplay follows the authentic
-        // Up Next chain from the regular /next response — the same call the YouTube app makes when
-        // it shows “Up next” and starts the next video when the countdown ends.
-        const resolveAutoplay = async info => {
-          const sets = info?.autoplay?.sets || [];
-          const videoId = sets[0]?.autoplay_video?.payload?.videoId;
-          if (!videoId || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
-          const detail = await api.getBasicInfo(videoId, { client: 'WEB' }).catch(() => null);
-          const b = detail?.basic_info;
-          if (!b?.id || !/^[A-Za-z0-9_-]{11}$/.test(b.id)) return null;
-          return { type: 'Video', video_id: b.id, title: b.title || 'YouTube recording',
-            author: typeof b.author === 'string' ? b.author : (b.author?.name || 'YouTube'),
-            thumbnails: b.thumbnail ? [b.thumbnail] : [], duration: b.duration || 0 };
-        };
-        const collect = async source => {
-          const feed = source?.watch_next_feed || [];
-          const autoplay = await resolveAutoplay(source);
-          for (const node of [...(autoplay ? [autoplay] : []), ...feed]) append(videoTrack(node) || track(audioVersion(node)));
-        };
         const collectWatchNext = async () => {
-          const info = await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null);
-          await collect(info);
-          if (unique.length < 3) await collect(await api.getInfo(args.videoId).catch(() => null));
+          const collect = info => {
+            const feed = info?.watch_next_feed || [];
+            const autoplay = info?.autoplay?.video_id ? [{ type: 'Video', video_id: info.autoplay.video_id, title: info.autoplay.title, author: info.autoplay.author, thumbnails: info.autoplay.thumbnail, duration: info.autoplay.duration }] : [];
+            return [...autoplay, ...feed].map(node => videoTrack(node) || track(audioVersion(node))).filter(Boolean);
+          };
+          for (const t of collect(await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null))) append(t);
+          if (unique.length < 3) for (const t of collect(await api.getInfo(args.videoId).catch(() => null))) append(t);
         };
         if (musicContext) {
           await collectMusic();
         } else {
-          // Authentic /next autoplay for the seed: YouTube's own Up Next choice first, then the panel.
+          // Official autoplay follows the seed itself: Music category uses Music up-next; everything else
+          // uses YouTube's watch-next for the video.
+          const info = await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null);
+          const isMusic = info?.basic_info?.category === 'Music';
+          if (isMusic) await collectMusic();
+          else {
+            const collect = info2 => {
+              const feed = info2?.watch_next_feed || [];
+              const autoplay = info2?.autoplay?.video_id ? [{ type: 'Video', video_id: info2.autoplay.video_id, title: info2.autoplay.title, author: info2.autoplay.author, thumbnails: info2.autoplay.thumbnail, duration: info2.autoplay.duration }] : [];
+              return [...autoplay, ...feed].map(node => videoTrack(node) || track(audioVersion(node))).filter(Boolean);
+            };
+            for (const t of collect(info)) append(t);
+            if (unique.length < 3) for (const t of collect(await api.getInfo(args.videoId).catch(() => null))) append(t);
+          }
+        }
+        if (unique.length === 0) {
+          // If Music classification fails, the official watch-next is still the canonical regular context.
           await collectWatchNext();
         }
         result = { tracks: unique.slice(0, 50) }; break;
