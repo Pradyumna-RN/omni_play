@@ -444,7 +444,7 @@ fun MusicApp(
     onDeveloperOptions: (Boolean) -> Unit = {},
     onRecommendationEngine: (labs.rtensor.music.recommendations.RecommendationEngine) -> Unit = {},
     onSmartDownloads: (Boolean) -> Unit = {},
-    onSmartDownloadsRange: (Int, Int) -> Unit = { _, _ -> },
+    onSmartDownloadsRange: (Int) -> Unit = {},
     onConnectSpotify: () -> Unit = {}, onDisconnectSpotify: () -> Unit = {},
     onSwitchSpotifyAccount: (String) -> Unit = {}, onRemoveSpotifyAccount: (String) -> Unit = {},
     onRenameSpotifyAccount: (String, String) -> Unit = { _, _ -> }, onDefaultSpotifyAccount: (String) -> Unit = {},
@@ -2003,7 +2003,7 @@ private fun SearchResults(state: MusicState, onPlay: (Track, List<Track>) -> Uni
 /** Saved and History side by side; swipe or tap the tabs, the highlight follows your finger. */
 @Composable
 private fun LibraryScreen(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onSave: (Track) -> Unit, onSearch: () -> Unit, onRemovePlay: (PlayEvent) -> Unit,
-    onSmartDownloads: (Boolean) -> Unit, onSmartDownloadsRange: (Int, Int) -> Unit) {
+    onSmartDownloads: (Boolean) -> Unit, onSmartDownloadsRange: (Int) -> Unit) {
     val pager = rememberPagerState { 4 }
     val scope = rememberCoroutineScope()
     val reduced = state.reducedMotion
@@ -2060,7 +2060,7 @@ private fun SegmentedTabs(labels: List<String>, position: Float, onSelect: (Int)
 /** Songs saved on this device: they play without a connection. Manual and Smart downloads keep their own tab. */
 @Composable
 private fun DownloadsList(state: MusicState, onPlay: (Track, List<Track>) -> Unit,
-    onSmartDownloads: (Boolean) -> Unit, onSmartDownloadsRange: (Int, Int) -> Unit) {
+    onSmartDownloads: (Boolean) -> Unit, onSmartDownloadsRange: (Int) -> Unit) {
     val actions = LocalSongActions.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val tabPosition by animateFloatAsState(tab.toFloat(), spring(dampingRatio = .9f, stiffness = 400f), label = "downloads-tab")
@@ -2093,7 +2093,7 @@ private fun DownloadsList(state: MusicState, onPlay: (Track, List<Track>) -> Uni
             if (songs.isEmpty()) item(key = "empty") {
                 EmptyState(if (tab == 0) "Nothing downloaded yet" else "Nothing smartly downloaded yet",
                     if (tab == 0) "Open a song's options and choose Download to listen without a connection."
-                    else if (state.smartDownloads) "Smart Downloads fills this tab when there is room between your min and max. Give it a minute."
+                    else if (state.smartDownloads) "Smart Downloads fills this tab when there is room up to the songs you picked. Give it a minute."
                         else "Turn on Smart Downloads to keep favourites and recommendations ready offline.",
                     Icons.Outlined.KeyboardArrowDown)
             }
@@ -2113,31 +2113,29 @@ private fun DownloadsList(state: MusicState, onPlay: (Track, List<Track>) -> Uni
 
 /** The smart end of the Downloads page: the toggle, the min/max range and how it is doing. */
 @Composable
-private fun SmartDownloadsSection(state: MusicState, onSmartDownloads: (Boolean) -> Unit, onSmartDownloadsRange: (Int, Int) -> Unit) {
+private fun SmartDownloadsSection(state: MusicState, onSmartDownloads: (Boolean) -> Unit, onSmartDownloadsRange: (Int) -> Unit) {
     CardDivider()
-    SettingItem("Smart downloads", "Keep favourites and recommendations ready offline, between a min and max of songs",
+    SettingItem("Smart downloads", "A rotating pick of favourites and recommendations, ready offline",
         Glyph.Download, onClick = { onSmartDownloads(!state.smartDownloads) }) {
         Switch(checked = state.smartDownloads, onCheckedChange = onSmartDownloads,
             modifier = Modifier.semantics { contentDescription = "Smart downloads" })
     }
     if (state.smartDownloads) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            val range = remember(state.smartDownloadsMin, state.smartDownloadsMax) {
-                mutableStateOf(state.smartDownloadsMin.toFloat()..state.smartDownloadsMax.toFloat()) }
-            val shownMin = range.value.start.toInt()
-            val shownMax = range.value.endInclusive.toInt()
+            // One scoop, the cap: the whole line is shorter and the control is thin.
+            val pick = remember(state.smartDownloadsMax) { mutableStateOf(state.smartDownloadsMax.toFloat()) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Keep between", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                Text("$shownMin – $shownMax songs", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                Text("Keep up to", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text("${pick.value.toInt()} songs", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
             }
-            RangeSlider(
-                value = range.value,
-                onValueChange = { range.value = it },
-                onValueChangeFinished = { onSmartDownloadsRange(range.value.start.toInt(), range.value.endInclusive.toInt()) },
+            Slider(
+                value = pick.value,
+                onValueChange = { pick.value = it },
+                onValueChangeFinished = { onSmartDownloadsRange(pick.value.toInt()) },
                 valueRange = 1f..200f,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             )
-            state.smartDownloadsMessage?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
+            state.smartDownloadsMessage?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp)) }
             if (state.smartDownloadsBusy) LoadingLine(true, state.reducedMotion)
         }
     }
@@ -3164,7 +3162,7 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
     onRecommendationEngine: (labs.rtensor.music.recommendations.RecommendationEngine) -> Unit,
     onConnectSpotify: () -> Unit, onDisconnectSpotify: () -> Unit,
     onSmartDownloads: (Boolean) -> Unit,
-    onSmartDownloadsRange: (Int, Int) -> Unit,
+    onSmartDownloadsRange: (Int) -> Unit,
     onSwitchYouTubeAccount: (String) -> Unit = {}, onRemoveYouTubeAccount: (String) -> Unit = {},
     onRenameYouTubeAccount: (String, String) -> Unit = { _, _ -> }, onDefaultYouTubeAccount: (String) -> Unit = {},
     onSwitchSpotifyAccount: (String) -> Unit = {}, onRemoveSpotifyAccount: (String) -> Unit = {},

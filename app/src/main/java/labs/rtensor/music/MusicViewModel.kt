@@ -158,9 +158,8 @@ data class MusicState(
     /** Songs saved on this device (newest first), and progress 0..1 (-1 waiting) of those being fetched. */
     val downloads: List<labs.rtensor.music.data.DownloadedSong> = emptyList(),
     val downloading: Map<String, Float> = emptyMap(),
-    /** Smart Downloads: keep favourites and recommendations ready offline, between min and max songs. */
+    /** Smart Downloads: keep favourites and recommendations ready offline, up to a max of songs. */
     val smartDownloads: Boolean = false,
-    val smartDownloadsMin: Int = 5,
     val smartDownloadsMax: Int = 20,
     val smartDownloadsBusy: Boolean = false,
     val smartDownloadsMessage: String? = null,
@@ -204,7 +203,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         spotifyAccount = spotify.state.value,
         autoplay = library.autoplay, trackHistory = library.trackHistory,
         smartDownloads = library.smartDownloads,
-        smartDownloadsMin = library.smartDownloadsMin,
         smartDownloadsMax = library.smartDownloadsMax,
         mastersSummary = if (masters.accessLost) MASTERS_ACCESS_LOST else summary(masters.entries, masters.folder != null),
         playbackSources = sources.settings.connections.value.map { it.summary() },
@@ -1202,18 +1200,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (enabled) refreshSmartDownloads()
     }
 
-    /** The user-chosen min/max number of songs Smart Downloads keeps offline. */
-    fun smartDownloadsRange(min: Int, max: Int) {
-        library.smartDownloadsMin = min
-        library.smartDownloadsMax = max.coerceAtLeast(library.smartDownloadsMin)
-        mutable.update { it.copy(
-            smartDownloadsMin = library.smartDownloadsMin,
-            smartDownloadsMax = library.smartDownloadsMax) }
+    /** The largest number of songs Smart Downloads keeps offline. */
+    fun smartDownloadsLimit(max: Int) {
+        library.smartDownloadsMax = max
+        mutable.update { it.copy(smartDownloadsMax = library.smartDownloadsMax) }
         if (mutable.value.smartDownloads) refreshSmartDownloads()
     }
 
     /**
-     * Keep between [smartDownloadsMin] and [smartDownloadsMax] favourites/recommendations downloaded.
+     * Keep up to [smartDownloadsMax] favourites and recommendations downloaded.
      * Favourites come first, then recently played, then the current recommendations. Anything already
      * downloaded that is no longer in the smart set is removed once the cache is full.
      */
@@ -1222,12 +1217,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (!mutable.value.smartDownloads) return@launch
             try {
                 mutable.update { it.copy(smartDownloadsBusy = true, smartDownloadsMessage = null) }
-                val min = mutable.value.smartDownloadsMin
-                val max = mutable.value.smartDownloadsMax.coerceAtLeast(min)
-                // Regular videos a previous build kept as "smart" downloads are not music: drop them.
-                val pruned = mutable.value.downloads.filter { it.smart && !it.track.isMusic }
-                pruned.forEach { downloadsHolder.manager.remove(it.track) }
-                if (pruned.isNotEmpty()) actionMessage("Removed ${pruned.size} ${if (pruned.size == 1) "video" else "videos"} that Smart Downloads had kept")
+                val max = mutable.value.smartDownloadsMax.coerceIn(1, 200)
                 val seen = mutableSetOf<String>()
                 val candidates = mutableListOf<Track>()
                 fun add(track: Track) {

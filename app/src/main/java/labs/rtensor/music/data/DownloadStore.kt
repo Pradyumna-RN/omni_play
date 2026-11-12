@@ -61,8 +61,18 @@ class DownloadStore(private val directory: File) {
     private fun load(): Map<String, DownloadedSong> = runCatching {
         if (!index.exists()) return emptyMap()
         val array = JSONArray(index.readText())
-        (0 until array.length()).mapNotNull { runCatching { DownloadedSong.parse(array.getJSONObject(it)) }.getOrNull() }
-            .filter { File(directory, it.fileName).isFile }.associateBy { it.track.libraryKey() }
+        (0 until array.length()).mapNotNull { i ->
+            runCatching {
+                val entry = array.getJSONObject(i)
+                // Songs stored before Song/Video was distinguishable have no music flag. Demote them to
+                // manual downloads instead of deleting them: they stay playable offline but never count as
+                // Smart downloads. Stored with a known flag (this build) they keep their provenance.
+                val hasMusicFlag = entry.getJSONObject("track").has("music")
+                DownloadedSong(Track.fromJson(entry.getJSONObject("track")), entry.getString("file"), entry.optLong("bytes"), entry.optLong("at"),
+                    smart = hasMusicFlag && entry.optBoolean("smart", false))
+            }.getOrNull()
+        }
+        .filter { File(directory, it.fileName).isFile }.associateBy { it.track.libraryKey() }
     }.getOrDefault(emptyMap())
 
     companion object {

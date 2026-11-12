@@ -164,7 +164,7 @@ class MainActivity : ComponentActivity() {
                 onDeveloperOptions = model::developerOptions,
                 onRecommendationEngine = model::recommendationEngine,
                 onSmartDownloads = model::smartDownloads,
-                onSmartDownloadsRange = model::smartDownloadsRange,
+                onSmartDownloadsRange = model::smartDownloadsLimit,
                 onConnectSpotify = {
                     model.beginSpotifySignIn()
                     spotifySignIn.launch(Intent(this, labs.rtensor.music.spotify.SpotifyLoginActivity::class.java))
