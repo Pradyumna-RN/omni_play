@@ -1329,7 +1329,6 @@ private fun YouTubeMusicHome(
                     Text("Recommendations", fontSize = 12.sp, maxLines = 1,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = if (look.classic) 6.dp else 0.dp))
                     ProviderFilters(state)
-                    Spacer(Modifier.height(8.dp))
                     LoadingLine(state.feedBusy && !state.feedAppending, state.reducedMotion)
                 }
             }
@@ -1341,24 +1340,24 @@ private fun YouTubeMusicHome(
                 })
             }.filter { it.items.isNotEmpty() }
             if (providerSections.isNotEmpty()) {
-                providerShelves(providerSections, onEntry, 24.dp)
+                providerShelves(providerSections, onEntry, HomeGap)
             }
             // 2. Play it again — songs from listening history as tiles
             val again = playItAgain(state, if (look.soft) 12 else 5)
             if (again.isNotEmpty()) {
                 item(key = "play-it-again") {
-                    Column(Modifier.fillMaxWidth()) {
+                    Column(HumSectionStart.fillMaxWidth()) {
                         SectionTitle("Play it again")
                         Text("From your listening history", fontSize = 12.sp, lineHeight = 16.sp,
-                            color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                            color = scheme.onSurfaceVariant, modifier = HomeCaptionModifier)
                         val rows = if (again.size >= 4) 2 else 1
                         LazyHorizontalGrid(
                             GridCells.Fixed(rows),
                             Modifier.fillMaxWidth().height(
-                                (112.dp + 74.dp) * rows + 12.dp * (rows - 1)
+                                (112.dp + 74.dp) * rows + 16.dp * (rows - 1)
                             ),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             itemsIndexed(again, key = { _, t -> "again:${t.libraryKey()}" }, contentType = { _, _ -> "again" }) { _, track ->
                                 Column(Modifier.width(112.dp).clip(look.card)
@@ -1379,12 +1378,12 @@ private fun YouTubeMusicHome(
             // 3. New to your ears
             if (unheard.isNotEmpty()) {
                 item(key = "new-to-your-ears") {
-                    Column(Modifier.fillMaxWidth()) {
+                    Column(HumSectionStart.fillMaxWidth()) {
                         SectionTitle(if (state.trackHistory) "New to your ears" else "Discover more")
                         Text(if (state.trackHistory) "Songs outside your recorded listening history."
                             else "Individual recommendations.",
-                            fontSize = 12.sp, lineHeight = 18.sp, color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                            fontSize = 12.sp, lineHeight = 16.sp, color = scheme.onSurfaceVariant,
+                            modifier = HomeCaptionModifier)
                         unheard.forEach { track ->
                             TrackRow(track, false, false, { onPlay(track, listOf(track)) }, null)
                         }
@@ -1395,10 +1394,10 @@ private fun YouTubeMusicHome(
             val mixes = homeMixes(state)
             if (mixes.isNotEmpty()) {
                 item(key = "your-mixes") {
-                    Column(Modifier.fillMaxWidth()) {
+                    Column(HumSectionStart.fillMaxWidth()) {
                         SectionTitle("Your mixes")
                         Text("Each plays as one queue", fontSize = 12.sp, lineHeight = 16.sp,
-                            color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                            color = scheme.onSurfaceVariant, modifier = HomeCaptionModifier)
                         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             itemsIndexed(mixes, key = { _, m -> m.key }) { _, mix ->
                                 val covers = mix.tracks.distinctBy { it.artwork }.take(4)
@@ -1443,7 +1442,7 @@ private fun YouTubeMusicHome(
             // 5. Recently played at last
             if (recent != null) {
                 item(key = "recently-played") {
-                    Column(Modifier.fillMaxWidth()) {
+                    Column(HumSectionStart.fillMaxWidth()) {
                         SectionTitle("Recently played")
                         state.history.drop(1).take(4).forEach { track ->
                             val playing = track.libraryKey() == state.current?.libraryKey()
@@ -1482,6 +1481,7 @@ private fun YouTubeVideoFeed(state: MusicState, onPlay: (Track, List<Track>) -> 
             // YouTube pins the category chips under the top bar: they stay while videos scroll.
             stickyHeader(key = "video-chips") {
                 Column(Modifier.fillMaxWidth().background(scheme.background)) {
+                    Spacer(Modifier.height(8.dp))
                     ProviderFilters(state)
                     LoadingLine(state.feedBusy && !state.feedAppending, state.reducedMotion)
                     Spacer(Modifier.height(4.dp))
@@ -3908,6 +3908,17 @@ private fun LabelledControl(label: String, image: ImageVector, onClick: () -> Un
         contentAlignment = Alignment.Center,
     ) { Icon(image, null, Modifier.size(24.dp), tint = tint) }
 }
+
+/** Hum Home's rhythm: one gap above every section, two dp from title to caption, twelve below it. */
+private val HomeGap = 22.dp
+private val HomeCaptionTop = 2.dp
+private val HomeCaptionBottom = 12.dp
+
+/** Sectioned vertical rhythm for the Hum Home page. */
+private val HumSectionStart = Modifier.padding(top = HomeGap)
+
+/** Apple-style caption spacer used under section titles on the Hum Home page. */
+private val HomeCaptionModifier = Modifier.padding(top = HomeCaptionTop, bottom = HomeCaptionBottom)
 
 /** A page's headline: Classic's full-stop display line over a rule, an Apple large title, or a poster title. */
 @Composable
