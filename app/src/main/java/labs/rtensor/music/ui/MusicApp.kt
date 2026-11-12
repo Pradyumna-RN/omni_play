@@ -658,7 +658,6 @@ fun MusicApp(
                                     feedEnded = target == "provider-feed" && state.feedEnded,
                                     homeFilters = if (target == "provider-feed") state.homeFilters else emptyList(), homeFilter = if (target == "provider-feed") state.homeFilter else null),
                                     ::openEntry, when { expandedFromCollection && target == "feed-section" -> onRetryCollection; exploreSection -> onRefreshExplore; else -> onRefreshFeed }, onMoreFeed,
-                                    if (target == "provider-feed") "Your feed" else expandedSectionTitle.orEmpty(),
                                     listState = if (target == "provider-feed") providerScroll else sectionScroll, active = page == target, expanded = target == "feed-section")
                             }
                             "collection" -> collectionStates.SaveableStateProvider(state.collectionEntry?.id ?: "pending") {
@@ -666,7 +665,7 @@ fun MusicApp(
                                     feedBusy = state.collectionBusy, feedAppending = state.collectionBusy && state.collectionSections.isNotEmpty(),
                                     feedHasMore = state.collectionHasMore, feedError = state.collectionBrowseError, feedEnded = false,
                                     homeFilters = emptyList(), homeFilter = null), ::openEntry, onRetryCollection, onMoreCollection,
-                                    state.collectionEntry.title, active = page == "collection")
+                                    active = page == "collection")
                                 else CollectionScreen(state, ::play, onSave, onMoreCollection)
                             }
                             "settings" -> SettingsScreen(state, onTheme, onAccent, onOpenLocal, onChooseMasters, onClearMasters, onClearHistory,
@@ -1192,11 +1191,10 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
         }
         item(key = "title") {
             Column(Modifier.padding(bottom = 4.dp)) {
-                PageTitle(if (recent != null) "Back to your music" else if (hasFeed) "For your ears" else "Room to listen")
-                Text("Recommendations", fontSize = 12.sp, maxLines = 1,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = if (look.classic) 6.dp else 0.dp))
+                // No page headline: the tabs and the feed carry the screen.
+                Spacer(Modifier.height(6.dp))
                 ProviderFilters(state)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
                 LoadingLine(state.feedBusy && !state.feedAppending, state.reducedMotion)
             }
         }
@@ -1328,10 +1326,8 @@ private fun YouTubeMusicHome(
             // Title + chips row
             item(key = "title") {
                 Column(Modifier.padding(bottom = 4.dp)) {
-                    PageTitle("For your ears")
-                    Text("Recommendations", fontSize = 12.sp, maxLines = 1,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = if (look.classic) 6.dp else 0.dp))
-                    Spacer(Modifier.height(4.dp))
+                    // No page headline: the chips and From YouTube carry the screen.
+                    Spacer(Modifier.height(6.dp))
                     ProviderFilters(state)
                     LoadingLine(state.feedBusy && !state.feedAppending, state.reducedMotion)
                 }
@@ -1877,11 +1873,8 @@ private fun ExploreScreen(state: MusicState, content: ExploreShelves, tab: Strin
     val position = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0)
     val pages = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)) {
-            PageTitle("Explore")
-            if (!LocalLook.current.hum) Text("Discoveries.", fontSize = 12.sp, lineHeight = 19.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 16.dp))
-            else Spacer(Modifier.height(16.dp))
+        Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 10.dp)) {
+            // No headline: the tabs carry the page.
             SegmentedTabs(tabs.map { it.second }, position.toFloat()) { onTab(tabs[it].first) }
         }
         // Clip the shelves to their own area: scrolled up, they were drawn over the title and the tabs.
@@ -1896,24 +1889,23 @@ private fun ExploreScreen(state: MusicState, content: ExploreShelves, tab: Strin
                         feedError = state.exploreError ?: state.feedError.takeIf { sections.isEmpty() },
                         feedHasMore = false, feedEnded = false, homeFilters = emptyList(), homeFilter = null), onEntry,
                         { onRefreshExplore(); if (sourceEmpty) onRefreshFeed() }, {},
-                        listState = discoverScroll, active = active, showTitle = false)
+                        listState = discoverScroll, active = active)
                 }
             }
         }
     }
 }
 
+/**
+ * The chips and the shelves, without a page headline: Home, the videos source, Explore and the expanded feed all share this.
+ */
 @Composable
-private fun ProviderHome(state: MusicState, onEntry: (FeedEntry) -> Unit, onRefresh: () -> Unit, onMore: () -> Unit, title: String = "For your ears", listState: LazyListState = rememberLazyListState(), active: Boolean = true, showTitle: Boolean = true, expanded: Boolean = false) {
+private fun ProviderHome(state: MusicState, onEntry: (FeedEntry) -> Unit, onRefresh: () -> Unit, onMore: () -> Unit, listState: LazyListState = rememberLazyListState(), active: Boolean = true, expanded: Boolean = false) {
     PrefetchArtwork(state.feed.flatMap { it.items.take(4).map(FeedEntry::artwork) }.take(12), 140.dp, diskOnly = true)
     PullToRefresh(state.feedBusy && !state.feedAppending, onRefresh) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        if (showTitle || state.homeFilters.isNotEmpty() || state.feedBusy && !state.feedAppending) item(key = "title") {
+        if (state.homeFilters.isNotEmpty() || state.feedBusy && !state.feedAppending) item(key = "chips") {
             Column {
-                if (showTitle) {
-                    PageTitle(title)
-                    Spacer(Modifier.height(16.dp))
-                }
                 ProviderFilters(state)
                 LoadingLine(state.feedBusy && !state.feedAppending, state.reducedMotion)
             }
@@ -2019,12 +2011,11 @@ private fun LibraryScreen(state: MusicState, onPlay: (Track, List<Track>) -> Uni
     LaunchedEffect(pager.currentPage, state.account.connected, state.account.revision) { if (pager.currentPage == 2) playlistActions.loadPlaylists(null) }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 24.dp)) {
-            Spacer(Modifier.height(10.dp)); PageTitle("Library")
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
             SegmentedTabs(listOf("Saved", "History", "Playlists", "Downloads"), pager.currentPage + pager.currentPageOffsetFraction) { index ->
                 scope.launch { if (reduced) pager.scrollToPage(index) else pager.animateScrollToPage(index, animationSpec = spring(dampingRatio = .9f, stiffness = 400f)) }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
         }
         HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 1, key = { it }) { index ->
             Box(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
@@ -2090,30 +2081,28 @@ private fun DownloadsList(state: MusicState, onPlay: (Track, List<Track>) -> Uni
         Spacer(Modifier.height(12.dp))
         SegmentedTabs(listOf("Manual", "Smart"), tabPosition) { tab = it }
         Spacer(Modifier.height(14.dp))
-        if (tab == 1) {
-            SmartDownloadsSection(state, onSmartDownloads, onSmartDownloadsRange)
-        }
         if (state.downloading.isNotEmpty()) {
             val waiting = state.downloading.values.count { it < 0f }
             val average = state.downloading.values.filter { it >= 0f }.let { if (it.isEmpty()) 0f else it.average().toFloat() }
             Text("Downloading ${state.downloading.size} ${if (state.downloading.size == 1) "song" else "songs"}${if (waiting > 0) " · $waiting waiting" else ""}",
-                Modifier.padding(top = 4.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            LinearProgressIndicator(progress = { average }, Modifier.fillMaxWidth().padding(top = 6.dp))
-        }
-        if (songs.isEmpty()) {
-            val body = if (tab == 0) "Open a song's options and choose Download to listen without a connection."
-                else if (state.smartDownloads) "Smart Downloads fills this tab when there is room between your min and max. Give it a minute."
-                    else "Turn on Smart Downloads to keep favourites and recommendations ready offline."
-            EmptyState(if (tab == 0) "Nothing downloaded yet" else "Nothing smartly downloaded yet", body, Icons.Outlined.KeyboardArrowDown)
-            return
+                Modifier.padding(top = 2.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LinearProgressIndicator(progress = { average }, Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp))
         }
         LazyColumn(Modifier.weight(1f)) {
+            if (tab == 1) item(key = "smart-settings") { SmartDownloadsSection(state, onSmartDownloads, onSmartDownloadsRange) }
+            if (songs.isEmpty()) item(key = "empty") {
+                EmptyState(if (tab == 0) "Nothing downloaded yet" else "Nothing smartly downloaded yet",
+                    if (tab == 0) "Open a song's options and choose Download to listen without a connection."
+                    else if (state.smartDownloads) "Smart Downloads fills this tab when there is room between your min and max. Give it a minute."
+                        else "Turn on Smart Downloads to keep favourites and recommendations ready offline.",
+                    Icons.Outlined.KeyboardArrowDown)
+            }
             items(songs, key = { "dl:" + it.libraryKey() }) { track ->
                 TrackRow(track, state.saved.any { it.libraryKey() == track.libraryKey() },
                     state.current?.libraryKey() == track.libraryKey(),
                     { onPlay(track, songs) }, null, motionModifier())
             }
-            item {
+            if (songs.isNotEmpty()) item(key = "remove-all") {
                 TextButton(onClick = { songs.forEach(actions.removeDownload) }) {
                     Text(if (tab == 0) "Remove all downloads" else "Remove all smart downloads")
                 }
