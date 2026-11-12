@@ -1232,10 +1232,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     if (!seen.add(track.libraryKey())) return
                     candidates.add(track)
                 }
-                // Favourites first, then recently played, then recommendations.
+                val videoSource = mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO &&
+                    mutable.value.homeFilter?.equals("music", ignoreCase = true) != true
+                // Favourites first, then recently played, then recommendations. Only music is kept
+                // either way: regular YouTube in the videos source never becomes a smart download.
                 mutable.value.saved.forEach { add(it) }
                 mutable.value.history.forEach { add(it) }
-                (mutable.value.forYou + feedSongs(mutable.value.feed) + mutable.value.feedMore).forEach { add(it) }
+                (mutable.value.forYou + feedSongs(mutable.value.feed, music = !videoSource) + mutable.value.feedMore).forEach { add(it) }
                 val smartSet = candidates.take(max)
                 val smartKeys = smartSet.map { it.libraryKey() }.toSet()
                 val downloadedKeys = mutable.value.downloadedKeys

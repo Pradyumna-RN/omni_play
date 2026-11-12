@@ -26,10 +26,12 @@ internal suspend fun loadMoreHomeFeed(state: MusicState, maxPages: Int = HOME_MO
     val seenTitles = (state.feed + state.feedContinuations).map { it.title }.toMutableSet()
     val sections = mutableListOf<FeedSection>()
     var hasMore = state.feedHasMore
+    val musicFeed = state.recommendationEngine != labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO ||
+        state.homeFilter?.equals("music", ignoreCase = true) == true
     repeat(maxPages) {
         val page = next()
         hasMore = page.hasMore
-        val songs = feedSongs(page.sections).filter { known.add(it.libraryKey()) }
+        val songs = feedSongs(page.sections, music = musicFeed).filter { known.add(it.libraryKey()) }
         val added = page.sections.map { section -> section.copy(items = section.items.filter {
             val recording = it.videoId.isNotBlank() || it.kind == "spotify_track"
             (if (recording) it.asTrack().libraryKey() !in knownAtStart else it.kind in setOf("playlist", "album", "artist", "library_artist", "spotify_playlist", "spotify_album")) && entryKeys.add("${it.kind}:${it.id}")

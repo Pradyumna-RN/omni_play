@@ -333,13 +333,24 @@ class ControlInventoryTest {
     private fun headerBack() { compose.onNodeWithContentDescription("Back").performClick(); compose.waitForIdle() }
     private fun tab(name: String) { compose.onNode(hasContentDescription(name) and hasClickAction()).performClick(); compose.waitForIdle() }
 
-    /** Which screen is on top, read from its title or header caption. */
+    /** Which screen is on top, read from its distinctive tabs or header caption. */
     private fun screen(): String {
-        val titles = mapOf("Room to listen" to "home", "Back to your music" to "home", "For your ears" to "home",
-            "Explore" to "explore", "Library" to "library", "Settings" to "settings", "Now playing" to "now", "Collection" to "collection")
-        val shown = titles.filterKeys { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }.values.toSet()
-        assertEquals("Exactly one screen should be shown, saw $shown", 1, shown.size)
-        return shown.single()
+        fun hasTextNode(name: String) = compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty()
+        fun hasTab(name: String) = compose.onAllNodes(androidx.compose.ui.test.hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).fetchSemanticsNodes().isNotEmpty()
+        val shown = buildSet {
+            // Explore and Library are named by their tabs; Settings and detail pages by the header.
+            if (hasTab("For you")) add("explore")
+            if (hasTab("Saved")) add("library")
+            if (hasTextNode("Now playing")) add("now")
+            if (hasTextNode("Collection")) add("collection")
+            if (hasTextNode("Settings")) add("settings")
+            if (hasTextNode("Your feed")) add("provider-feed")
+            if (hasTextNode("Browse music")) add("feed-section")
+        }
+        if (shown.size == 1) return shown.single()
+        if (shown.isNotEmpty()) assertEquals("Exactly one screen should be shown, saw $shown", 1, shown.size)
+        // No distinctive chrome left: this is Home (the default tab).
+        return "home"
     }
 
     @Test fun headerAndNavigationControlsGoWhereTheyPromise() {
@@ -627,16 +638,16 @@ class ControlInventoryTest {
 
     @Test fun providerAccountButtonsInTheSourcesEditor() {
         host(base().copy(tidalAccount = AccountState(connected = true), appleAccount = labs.rtensor.music.apple.AppleAccountState(connected = true),
-            spotifyAccount = AccountState(connected = true, name = "S"), playbackSources = listOf(SourceSummary("s1", "Home server", "Apple Music", "Gateway"))), "settings")
-        compose.settingsTab("Playback")
-        compose.onNodeWithText("Disconnect Spotify").performScrollTo().performClick()
+            spotifyAccount = AccountState(connected = true, name = "S", accounts = listOf(labs.rtensor.music.data.ProviderAccountSummary("p1", "Personal", "S", true)), activeId = "p1"), playbackSources = listOf(SourceSummary("s1", "Home server", "Apple Music", "Gateway"))), "settings")
+        compose.settingsTab("Account")
+        compose.onNodeWithText("Sign out current").performScrollTo().performClick()
         compose.settingsTab("Sources")
         compose.onNodeWithText("Playback sources").performScrollTo().performClick()
         compose.onNodeWithText("Sign in · AAC stereo").performScrollTo().performClick()
         compose.onNodeWithText("Disconnect Apple Music").performScrollTo().performClick()
         compose.onNodeWithText("Reconnect TIDAL").performScrollTo().performClick()
         compose.onNodeWithText("Disconnect TIDAL").performScrollTo().performClick()
-        compose.onNodeWithText("Remove Home server").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Remove Home server").performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals(listOf("onDisconnectSpotify()", "onConnectApple()", "onDisconnectApple()", "onConnectTidal()", "onDisconnectTidal()", "onRemoveSource(s1)"), calls)
         }
