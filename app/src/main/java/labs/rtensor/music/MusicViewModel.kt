@@ -44,8 +44,6 @@ import labs.rtensor.music.data.YouTubeMetadata
 import labs.rtensor.music.data.needsArtist
 import labs.rtensor.music.data.Track
 import labs.rtensor.music.data.YouTubeSource
-import labs.rtensor.music.auth.GoogleProfile
-import labs.rtensor.music.auth.GoogleProfileStore
 import labs.rtensor.music.data.AccountState
 import labs.rtensor.music.data.FeedEntry
 import labs.rtensor.music.data.FeedSection
@@ -111,9 +109,6 @@ data class MusicState(
     /** What produced [error], so Retry repeats that: [ErrorOrigin.SEARCH], [ErrorOrigin.COLLECTION] or [ErrorOrigin.PLAYBACK]. */
     val errorOrigin: String = "",
     val account: AccountState = AccountState(),
-    val googleProfile: GoogleProfile? = null,
-    val googleBusy: Boolean = false,
-    val googleError: String? = null,
     val feed: List<FeedSection> = emptyList(),
     val feedBusy: Boolean = false,
     val feedAppending: Boolean = false,
@@ -177,7 +172,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val library = LibraryStore(application)
     private val listening = ListeningHistory(application)
     private val initialEvents = listening.events.also { library.reconcileImports(it.map { event -> event.track }) }
-    private val googleProfiles = GoogleProfileStore(application)
     private val youtube = YouTubeSource(application)
     private val devicePlaylists = labs.rtensor.music.data.DevicePlaylists(application)
     private val youtubePlaylists = labs.rtensor.music.data.YouTubePlaylists(youtube.runtime::call)
@@ -203,7 +197,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val routes = mutableMapOf<String, PlaybackRoute>()
     private fun route(track: Track) = routes.getOrPut(track.id) { PlaybackRoute.choose(track, masters.entries.filterNot { it.uri in library.removedLocalUris }) }
     private val mutable = MutableStateFlow(MusicState(
-        saved = library.tracks("saved"), history = library.tracks("history"), googleProfile = googleProfiles.load(),
+        saved = library.tracks("saved"), history = library.tracks("history"),
         theme = library.theme, accent = library.accent, look = library.look, reducedMotion = library.reducedMotion, playEvents = initialEvents.filterNot { library.isRemoved(it.track) },
         developerOptions = library.developerOptions,
         recommendationEngine = library.recommendationEngine,
@@ -662,10 +656,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 mutable.value.homeFilter?.equals("music", ignoreCase = true) == true)
     fun beginSpotifySignIn() { spotify.connecting() }
     /** Every way out of Spotify sign-in leaves a result in Settings: connected, or a reason. */
-    fun completeSpotifySignIn(success: Boolean, problem: String? = null) {
-        if (!success) { spotify.cancel(problem); return }
+    fun completeSpotifySignIn(success: Boolean, problem: String? = null, cookie: String? = null) {
+        if (!success) {
+            spotify.cancel(problem)
+            viewModelScope.launch { spotify.restoreSelected() }
+            return
+        }
         viewModelScope.launch {
-            if (spotify.verify()) {
+            if (spotify.verify(cookie)) {
                 // The account collector may still be queued when verify returns on the main thread.
                 mutable.update { it.copy(spotifyAccount = spotify.state.value) }
                 // Reconnecting while Spotify is already the chosen source leaves the old feed in
@@ -681,29 +679,59 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (mutable.value.collectionEntry?.kind?.startsWith("spotify_") == true) mutable.update { it.copy(collection = emptyList(), collectionBusy = false, collectionHasMore = false) }
         viewModelScope.launch { try { spotify.disconnect() } catch (_: Exception) { /* Other providers remain available. */ } }
     }
-    fun googleSelecting() { mutable.update { it.copy(googleBusy = true, googleError = null) } }
-    fun googleSelected(profile: GoogleProfile): Boolean {
-        val changed = profile.subject != mutable.value.googleProfile?.subject
-        googleProfiles.save(profile)
-        if (changed) disconnectAccount()
-        mutable.update { it.copy(googleProfile = profile, googleBusy = false, googleError = null) }
-        return changed
-    }
-    fun googleSelectionEnded(error: String? = null) { mutable.update { it.copy(googleBusy = false, googleError = error) } }
-    fun forgetGoogleProfile() {
-        googleProfiles.clear(); disconnectAccount()
-        mutable.update { it.copy(googleProfile = null, googleBusy = false, googleError = null) }
-    }
     fun connectAccount() { youtube.runtime.beginSignIn() }
-    fun disconnectAccount() {
-        // Choosing or forgetting a Google profile also signs YouTube out. Without a YouTube
-        // account there is nothing to remove, so the current song and queue keep playing.
-        if (!youtubeSignOutNeeded(mutable.value.account, youtube.runtime.hasSession())) return
+    private fun stopForAccountChange() {
         radio?.reset()
         controller?.stop(); controller?.clearMediaItems()
         mutablePosition.value = 0
         mutable.update { it.copy(current = null, queue = emptyList(), queueIndex = -1, positionMs = 0, durationMs = 0, error = null, errorDiagnostic = "") }
+    }
+    fun disconnectAccount() {
+        // Signing out removes the active account; any remaining account becomes active.
+        if (!youtubeSignOutNeeded(mutable.value.account, youtube.runtime.hasSession())) return
+        stopForAccountChange()
         viewModelScope.launch { youtube.runtime.disconnect() }
+    }
+    fun switchYouTubeAccount(id: String) {
+        if (id == mutable.value.account.activeId) return
+        stopForAccountChange()
+        viewModelScope.launch { youtube.runtime.switchAccount(id) }
+    }
+    fun removeYouTubeAccount(id: String) {
+        if (id == mutable.value.account.activeId) stopForAccountChange()
+        viewModelScope.launch { youtube.runtime.removeAccount(id) }
+    }
+    fun renameYouTubeAccount(id: String, label: String) = youtube.runtime.renameAccount(id, label)
+    fun setDefaultYouTubeAccount(id: String) = youtube.runtime.setDefaultAccount(id)
+    fun switchSpotifyAccount(id: String) {
+        if (id == mutable.value.spotifyAccount.activeId) return
+        viewModelScope.launch {
+            spotify.switchAccount(id)
+            mutable.update { it.copy(spotifyAccount = spotify.state.value) }
+            if (mutable.value.recommendationEngine == RecommendationEngine.SPOTIFY) reloadRecommendations()
+        }
+    }
+    fun removeSpotifyAccount(id: String) {
+        viewModelScope.launch {
+            spotify.removeAccount(id)
+            mutable.update { it.copy(spotifyAccount = spotify.state.value) }
+            if (mutable.value.recommendationEngine == RecommendationEngine.SPOTIFY) {
+                if (spotify.state.value.connected) reloadRecommendations()
+                else recommendationEngine(RecommendationEngine.YOUTUBE)
+            }
+        }
+    }
+    fun renameSpotifyAccount(id: String, label: String) {
+        viewModelScope.launch {
+            spotify.renameAccount(id, label)
+            mutable.update { it.copy(spotifyAccount = spotify.state.value) }
+        }
+    }
+    fun setDefaultSpotifyAccount(id: String) {
+        viewModelScope.launch {
+            spotify.setDefaultAccount(id)
+            mutable.update { it.copy(spotifyAccount = spotify.state.value) }
+        }
     }
     fun cancelAccountConnection() { youtube.runtime.cancelSignIn() }
     /** Every way out of the YouTube sign-in page leaves a result in Settings: connected, or a reason. */

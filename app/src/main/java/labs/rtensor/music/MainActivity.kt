@@ -24,16 +24,7 @@ import android.provider.Settings
 import java.io.File
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.credentials.exceptions.GetCredentialCancellationException
-import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
-import androidx.credentials.exceptions.NoCredentialException
-import androidx.credentials.exceptions.GetCredentialException
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import labs.rtensor.music.auth.DeviceYouTubeSignIn
-import labs.rtensor.music.auth.GoogleAccountSignIn
 import androidx.media3.common.util.UnstableApi
 import labs.rtensor.music.ui.MusicApp
 import android.content.ComponentName
@@ -49,8 +40,6 @@ class MainActivity : ComponentActivity() {
     private var sharedQuery by mutableStateOf<String?>(null)
     private var pendingInstall: String? = null
     private var voiceController: ListenableFuture<MediaController>? = null
-    private val googleSignIn by lazy { GoogleAccountSignIn(applicationContext) }
-    private var googleJob: Job? = null
     private val installPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         pendingInstall?.let { path ->
             pendingInstall = null
@@ -65,7 +54,8 @@ class MainActivity : ComponentActivity() {
     private var appleTicket = -1L
     private val spotifySignIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         model.completeSpotifySignIn(result.resultCode == RESULT_OK,
-            result.data?.getStringExtra(labs.rtensor.music.spotify.SpotifyLoginActivity.PROBLEM))
+            result.data?.getStringExtra(labs.rtensor.music.spotify.SpotifyLoginActivity.PROBLEM),
+            result.data?.getStringExtra(labs.rtensor.music.spotify.SpotifyLoginActivity.SESSION))
     }
     private val appleSignIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val ticket = result.data?.getLongExtra(labs.rtensor.music.apple.AppleWebLoginActivity.TICKET, appleTicket) ?: appleTicket
@@ -157,14 +147,13 @@ class MainActivity : ComponentActivity() {
                 onRefreshFeed = { model.refreshFeed() }, onMoreFeed = { model.refreshFeed(true) },
                 onBrowse = model::browse, onRetryCollection = model::retryCollection,
                 onConnect = ::connectYouTube, onWebSignIn = { openYouTubeBrowser() },
-                onGoogleSignIn = ::chooseGoogleAccount,
-                onGoogleSignOut = {
-                    model.forgetGoogleProfile()
-                    lifecycleScope.launch { try { googleSignIn.clearSelection() } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Local sign-out is complete. */ } }
-                }, onCancelGoogle = { googleJob?.cancel(); model.googleSelectionEnded() },
                 onDisconnect = model::disconnectAccount,
-                onCancelConnect = { googleJob?.cancel(); model.cancelAccountConnection() },
+                onCancelConnect = model::cancelAccountConnection,
                 onRefreshExplore = model::refreshExplore,
+                onSwitchYouTubeAccount = model::switchYouTubeAccount,
+                onRemoveYouTubeAccount = model::removeYouTubeAccount,
+                onRenameYouTubeAccount = model::renameYouTubeAccount,
+                onDefaultYouTubeAccount = model::setDefaultYouTubeAccount,
                 onCheckUpdates = model::checkUpdates, onDownloadUpdate = model::downloadUpdate,
                 onInstallUpdate = { state.update.apkPath?.let(::requestInstall) },
                 onAutoplay = model::autoplay, onTrackHistory = model::trackHistory,
@@ -181,80 +170,21 @@ class MainActivity : ComponentActivity() {
                     spotifySignIn.launch(Intent(this, labs.rtensor.music.spotify.SpotifyLoginActivity::class.java))
                 },
                 onDisconnectSpotify = model::disconnectSpotify,
+                onSwitchSpotifyAccount = model::switchSpotifyAccount,
+                onRemoveSpotifyAccount = model::removeSpotifyAccount,
+                onRenameSpotifyAccount = model::renameSpotifyAccount,
+                onDefaultSpotifyAccount = model::setDefaultSpotifyAccount,
                 onMoreCollection = model::moreCollection,
                 onRemovePlay = model::removePlay, onRefreshForYou = model::refreshForYou,
             )
         }
     }
 
-    private fun openYouTubeBrowser(deviceUrl: String? = null) {
+    private fun openYouTubeBrowser() {
         model.connectAccount()
-        youtubeSignIn.launch(Intent(this, YouTubeLoginActivity::class.java).apply {
-            model.state.value.googleProfile?.email?.let { putExtra(YouTubeLoginActivity.LOGIN_HINT, it) }
-            deviceUrl?.let { putExtra(YouTubeLoginActivity.DEVICE_LOGIN_URL, it) }
-        })
+        youtubeSignIn.launch(Intent(this, YouTubeLoginActivity::class.java))
     }
-    private suspend fun connectSelectedAccount(email: String) {
-        model.connectAccount()
-        // Some Google providers disallow web-session tickets for third-party apps.
-        // Never treat an identity token as a YouTube session or invent a ticket.
-        val url = withTimeoutOrNull(12_000) {
-            try { DeviceYouTubeSignIn().loginUrl(this@MainActivity, email) }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { null }
-        }
-        if (url == null) {
-            model.googleSelectionEnded("Google did not issue a web sign-in ticket. Retry, or use YouTube sign-in below.")
-            model.cancelAccountConnection()
-            return
-        }
-        openYouTubeBrowser(url)
-    }
-    private fun connectYouTube() {
-        val profile = model.state.value.googleProfile ?: return chooseGoogleAccount()
-        if (googleJob?.isActive == true) return
-        googleJob = lifecycleScope.launch {
-            try { connectSelectedAccount(profile.email) }
-            catch (e: CancellationException) { model.cancelAccountConnection(); throw e }
-        }
-    }
-    private fun chooseGoogleAccount() {
-        if (googleJob?.isActive == true) return
-        model.googleSelecting()
-        googleJob = lifecycleScope.launch {
-            try {
-                val profile = googleSignIn.select(this@MainActivity)
-                val changed = model.googleSelected(profile)
-                if (changed || !model.state.value.account.connected) connectSelectedAccount(profile.email)
-            // Dismissing the sheet and an internally cancelled request look the same here. Say so
-            // instead of returning to Settings silently, so a failed attempt is never a dead end.
-            } catch (error: GetCredentialCancellationException) {
-                // Credential Manager reports a few unrelated failures as a cancellation: the person
-                // closing the sheet, an account that needs re-authentication, and a build whose
-                // signing key is not registered in Google Cloud. Keep the underlying detail so the
-                // failure is actionable instead of a dead end.
-                val detail = error.message.orEmpty()
-                model.googleSelectionEnded(when {
-                    Regex("""\[(10|28444)\]""").containsMatchIn(detail) ->
-                        "Google rejected this build's signing key (10). Register the app's SHA-1 in Google Cloud, or use YouTube sign-in below."
-                    Regex("""\[16\]""").containsMatchIn(detail) || detail.contains("reauth", ignoreCase = true) ->
-                        "This Google account needs to be signed in again on the phone. Open Android Settings, re-add the account, then retry or use YouTube sign-in below."
-                    else -> "Google sign-in was closed before an account was confirmed. Retry, or use YouTube sign-in below."
-                })
-                model.cancelAccountConnection()
-            }
-            catch (e: CancellationException) { model.googleSelectionEnded(); model.cancelAccountConnection(); throw e }
-            catch (_: NoCredentialException) { model.googleSelectionEnded("No Google account is available. Add one in Android Settings, or use YouTube sign-in below.") }
-            catch (_: GetCredentialProviderConfigurationException) { model.googleSelectionEnded("Update Google Play services to choose a device account, or use YouTube sign-in below.") }
-            catch (error: GetCredentialException) {
-                val status = Regex("""\[(\d{1,5})\]""").find(error.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
-                val type = error.type.substringAfterLast('.').takeIf { it.matches(Regex("[A-Za-z_0-9]{1,70}")) } ?: "UNKNOWN"
-                model.googleSelectionEnded(if (status == 10) "Google rejected the app registration (10). Check the package name and signing fingerprint in Google Cloud."
-                    else "Google account selection failed ($type). Retry, or use YouTube sign-in below.")
-            }
-            catch (_: Exception) { model.googleSelectionEnded("Google sign-in could not be verified. Check your connection and retry, or use YouTube sign-in below.") }
-        }
-    }
+    private fun connectYouTube() { openYouTubeBrowser() }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); acceptShare(intent); acceptTidalSignIn(intent); acceptVoiceSearch(intent, restored = false) }
     override fun onDestroy() { voiceController?.let(MediaController::releaseFuture); voiceController = null; super.onDestroy() }

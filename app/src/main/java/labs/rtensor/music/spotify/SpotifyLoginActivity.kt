@@ -125,7 +125,7 @@ class SpotifyLoginActivity : ComponentActivity() {
                     }
                 }
                 ensureActive()
-                setResult(RESULT_OK); finish()
+                setResult(RESULT_OK, Intent().putExtra(SESSION, runtime.currentCookie())); finish()
             } catch (_: TimeoutCancellationException) {
                 busy = false; attemptedAutoConnect = false
                 show(SpotifySignInProblem.SLOW)
@@ -151,6 +151,8 @@ class SpotifyLoginActivity : ComponentActivity() {
     companion object {
         /** Result extra: a short, fixed reason when sign-in ends without a connection. */
         const val PROBLEM = "labs.rtensor.music.spotify.PROBLEM"
+        /** Result extra: the verified account's sp_dc/sp_key cookie, saved by the account vault. */
+        const val SESSION = "labs.rtensor.music.spotify.SESSION"
         internal const val INSTRUCTIONS = "Sign in on Spotify's page below. When Spotify opens, your account connects automatically. If it doesn't, tap Connect."
         internal const val FINISH_FIRST = "Sign in on Spotify's page below first. Its own Continue and Log in buttons are in the page; tap Connect once Spotify has signed you in."
         internal const val RESTARTED = "Android closed the sign-in page while Music was in the background. Sign in again; if Spotify already signed you in, it connects automatically."

@@ -1,4 +1,4 @@
-﻿package labs.rtensor.music.ui
+package labs.rtensor.music.ui
 
 import android.app.Activity
 import android.content.ClipData
@@ -426,7 +426,8 @@ fun MusicApp(
     initialPage: String = "home",
     onRefreshFeed: () -> Unit = {}, onMoreFeed: () -> Unit = {}, onBrowse: (FeedEntry) -> Unit = {}, onRetryCollection: () -> Unit = {},
     onConnect: () -> Unit = {}, onWebSignIn: () -> Unit = {}, onDisconnect: () -> Unit = {}, onCancelConnect: () -> Unit = {}, onRefreshExplore: () -> Unit = {},
-    onGoogleSignIn: () -> Unit = {}, onGoogleSignOut: () -> Unit = {}, onCancelGoogle: () -> Unit = {},
+    onSwitchYouTubeAccount: (String) -> Unit = {}, onRemoveYouTubeAccount: (String) -> Unit = {},
+    onRenameYouTubeAccount: (String, String) -> Unit = { _, _ -> }, onDefaultYouTubeAccount: (String) -> Unit = {},
     onCheckUpdates: () -> Unit = {}, onDownloadUpdate: () -> Unit = {}, onInstallUpdate: () -> Unit = {},
     onAutoplay: (Boolean) -> Unit = {}, onTrackHistory: (Boolean) -> Unit = {}, onRemovePlay: (PlayEvent) -> Unit = {}, onRefreshForYou: () -> Unit = {},
     onRetryRadio: () -> Unit = {}, onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics? = { null },
@@ -441,6 +442,8 @@ fun MusicApp(
     onSmartDownloads: (Boolean) -> Unit = {},
     onSmartDownloadsRange: (Int, Int) -> Unit = { _, _ -> },
     onConnectSpotify: () -> Unit = {}, onDisconnectSpotify: () -> Unit = {},
+    onSwitchSpotifyAccount: (String) -> Unit = {}, onRemoveSpotifyAccount: (String) -> Unit = {},
+    onRenameSpotifyAccount: (String, String) -> Unit = { _, _ -> }, onDefaultSpotifyAccount: (String) -> Unit = {},
     onMoreCollection: () -> Unit = {},
     songActions: SongActionCallbacks = SongActionCallbacks(),
     onSuggestion: (String) -> Unit = {},
@@ -656,11 +659,13 @@ fun MusicApp(
                                 else CollectionScreen(state, ::play, onSave, onMoreCollection)
                             }
                             "settings" -> SettingsScreen(state, onTheme, onAccent, onOpenLocal, onChooseMasters, onClearMasters, onClearHistory,
-                                onConnect, onWebSignIn, onDisconnect, onCancelConnect, onGoogleSignIn, onGoogleSignOut, onCancelGoogle, onCheckUpdates, onDownloadUpdate, onInstallUpdate,
+                                onConnect, onWebSignIn, onDisconnect, onCancelConnect, onCheckUpdates, onDownloadUpdate, onInstallUpdate,
                                 onAutoplay, onTrackHistory, onConnectSource, onRemoveSource, onConnectTidal, onDisconnectTidal, onCancelTidal,
                                 onConnectApple, onNativeApple, onDisconnectApple, onCancelApple, onDeveloperOptions,
                                 onRecommendationEngine, onConnectSpotify, onDisconnectSpotify,
-                                onSmartDownloads, onSmartDownloadsRange)
+                                onSmartDownloads, onSmartDownloadsRange,
+                                onSwitchYouTubeAccount, onRemoveYouTubeAccount, onRenameYouTubeAccount, onDefaultYouTubeAccount,
+                                onSwitchSpotifyAccount, onRemoveSpotifyAccount, onRenameSpotifyAccount, onDefaultSpotifyAccount)
                             // The YouTube videos source's non-Music chips are YouTube's own video feed:
                             // one continuous column of video cards. The Music chip keeps the YouTube
                             // Music home UI (shelves), matching the YouTube Music source ΓÇö via
@@ -1060,9 +1065,8 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
                 LoadingLine(state.feedBusy && !state.feedAppending, state.reducedMotion)
             }
         }
-        val google = state.googleProfile
-        if ((state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE || state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) && google != null && !state.account.connected && !state.account.connecting) item(key = "sync") {
-            SyncBanner(google.email, onConnect, motionModifier().padding(top = 16.dp))
+        if ((state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE || state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) && state.account.accounts.isEmpty() && !state.account.connected && !state.account.connecting) item(key = "sync") {
+            SyncBanner(onConnect, motionModifier().padding(top = 16.dp))
         }
         if ((state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE || state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) && state.account.connected && !state.feedPersonalized && hasFeed) item(key = "generic-feed") {
             NoticeBanner("Your YouTube feed isnΓÇÖt coming through",
@@ -1167,10 +1171,9 @@ private fun YouTubeMusicHome(
         LazyColumn(Modifier.fillMaxSize(), state = listState,
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp)) {
             // Banners
-            val google = state.googleProfile
-            if ((state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE || state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) && google != null && !state.account.connected && !state.account.connecting) {
+            if ((state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE || state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) && state.account.accounts.isEmpty() && !state.account.connected && !state.account.connecting) {
                 item(key = "sync") {
-                    SyncBanner(google.email, onConnect, motionModifier().padding(top = 16.dp))
+                    SyncBanner(onConnect, motionModifier().padding(top = 16.dp))
                 }
             }
             if ((state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE || state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) && state.account.connected && !state.feedPersonalized && hasFeed) {
@@ -1352,9 +1355,8 @@ private fun YouTubeVideoFeed(state: MusicState, onPlay: (Track, List<Track>) -> 
                     Spacer(Modifier.height(4.dp))
                 }
             }
-            val google = state.googleProfile
-            if (google != null && !state.account.connected && !state.account.connecting) item(key = "sync") {
-                SyncBanner(google.email, onConnect, motionModifier().padding(horizontal = 4.dp, vertical = 12.dp))
+            if (state.account.accounts.isEmpty() && !state.account.connected && !state.account.connecting) item(key = "sync") {
+                SyncBanner(onConnect, motionModifier().padding(horizontal = 4.dp, vertical = 12.dp))
             }
             if (state.account.connected && !state.feedPersonalized && tracks.isNotEmpty()) item(key = "generic-feed") {
                 NoticeBanner("Your YouTube feed isnΓÇÖt coming through",
@@ -1649,8 +1651,8 @@ private fun PullIndicator(fraction: Float, refreshing: Boolean, hidden: Boolean,
 }
 
 @Composable
-private fun SyncBanner(email: String, onConnect: () -> Unit, modifier: Modifier = Modifier) =
-    NoticeBanner("Finish syncing YouTube Music", "$email is chosen. Connect it to YouTube Music to bring your feed here.", "Connect", onConnect, modifier)
+private fun SyncBanner(onConnect: () -> Unit, modifier: Modifier = Modifier) =
+    NoticeBanner("Connect YouTube Music", "Sign in to bring your YouTube feed, mixes and playlists here.", "Connect", onConnect, modifier)
 
 @Composable
 private fun NoticeBanner(title: String, detail: String, action: String, onAction: () -> Unit, modifier: Modifier = Modifier) {
@@ -3017,7 +3019,6 @@ private fun SettingsTabs(selected: Int, reduced: Boolean, onSelect: (Int) -> Uni
 private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccent: (AccentChoice) -> Unit, onLocal: () -> Unit,
     onChooseMasters: () -> Unit, onClearMasters: () -> Unit, onClearHistory: () -> Unit,
     onConnect: () -> Unit, onWebSignIn: () -> Unit, onDisconnect: () -> Unit, onCancelConnect: () -> Unit,
-    onGoogleSignIn: () -> Unit, onGoogleSignOut: () -> Unit, onCancelGoogle: () -> Unit,
     onCheckUpdates: () -> Unit, onDownloadUpdate: () -> Unit, onInstallUpdate: () -> Unit,
     onAutoplay: (Boolean) -> Unit, onTrackHistory: (Boolean) -> Unit,
     onConnectSource: (MusicProvider, SourceProtocol, String, String) -> Unit, onRemoveSource: (String) -> Unit,
@@ -3027,7 +3028,11 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
     onRecommendationEngine: (labs.rtensor.music.recommendations.RecommendationEngine) -> Unit,
     onConnectSpotify: () -> Unit, onDisconnectSpotify: () -> Unit,
     onSmartDownloads: (Boolean) -> Unit,
-    onSmartDownloadsRange: (Int, Int) -> Unit) {
+    onSmartDownloadsRange: (Int, Int) -> Unit,
+    onSwitchYouTubeAccount: (String) -> Unit = {}, onRemoveYouTubeAccount: (String) -> Unit = {},
+    onRenameYouTubeAccount: (String, String) -> Unit = { _, _ -> }, onDefaultYouTubeAccount: (String) -> Unit = {},
+    onSwitchSpotifyAccount: (String) -> Unit = {}, onRemoveSpotifyAccount: (String) -> Unit = {},
+    onRenameSpotifyAccount: (String, String) -> Unit = { _, _ -> }, onDefaultSpotifyAccount: (String) -> Unit = {}) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var showLicences by rememberSaveable { mutableStateOf(false) }
     var showChangelog by rememberSaveable { mutableStateOf(false) }
@@ -3052,7 +3057,10 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
             }.using(SizeTransform(clip = false))
         }) { t -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (t == 0) {
-        AccountCard(state, onGoogleSignIn, onGoogleSignOut, onCancelGoogle, onConnect, onWebSignIn, onDisconnect, onCancelConnect)
+        AccountCard(state, onConnect, onWebSignIn, onDisconnect, onCancelConnect,
+            onSwitchYouTubeAccount, onRemoveYouTubeAccount, onRenameYouTubeAccount, onDefaultYouTubeAccount,
+            onConnectSpotify, onDisconnectSpotify, onSwitchSpotifyAccount, onRemoveSpotifyAccount,
+            onRenameSpotifyAccount, onDefaultSpotifyAccount)
 
         }
         if (t == 1) {
@@ -3238,74 +3246,128 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
 }
 
 /**
- * One account card for both sign-ins. Choosing a Google account immediately continues to
- * YouTube Music with that email preselected, and signing out clears both together.
+ * Account settings: YouTube Music and Spotify each keep several saved sign-ins. Every account can
+ * be renamed, marked as the default for the next launch, and switched to without signing in again.
+ * Google account selection (a separate identity flow that never granted a YouTube session) is gone.
  */
 @Composable
-private fun AccountCard(state: MusicState, onGoogleSignIn: () -> Unit, onGoogleSignOut: () -> Unit, onCancelGoogle: () -> Unit,
-    onConnect: () -> Unit, onWebSignIn: () -> Unit, onDisconnect: () -> Unit, onCancelConnect: () -> Unit) {
-    val google = state.googleProfile
+private fun AccountCard(state: MusicState,
+    onConnect: () -> Unit, onWebSignIn: () -> Unit, onDisconnect: () -> Unit, onCancelConnect: () -> Unit,
+    onSwitchYouTube: (String) -> Unit, onRemoveYouTube: (String) -> Unit,
+    onRenameYouTube: (String, String) -> Unit, onDefaultYouTube: (String) -> Unit,
+    onConnectSpotify: () -> Unit, onDisconnectSpotify: () -> Unit,
+    onSwitchSpotify: (String) -> Unit, onRemoveSpotify: (String) -> Unit,
+    onRenameSpotify: (String, String) -> Unit, onDefaultSpotify: (String) -> Unit) {
     val youtube = state.account
-    val displayName = google?.name?.ifBlank { google.email } ?: youtube.name.takeIf { youtube.connected && it.isNotBlank() } ?: "Not signed in"
-    val detail = google?.email ?: if (youtube.connected) "YouTube Music account" else "Choose an account, then connect YouTube Music."
+    val spotify = state.spotifyAccount
+    var renameProvider by remember { mutableStateOf("") }
+    var renameId by remember { mutableStateOf("") }
+    var renameValue by remember { mutableStateOf("") }
+    val openRename: (String, labs.rtensor.music.data.ProviderAccountSummary) -> Unit = { provider, account ->
+        renameProvider = provider; renameId = account.id; renameValue = account.label
+    }
     SettingsCard {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).background(if (google != null || youtube.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("YouTube Music", fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            Text("Each account keeps its own recommendations, playlists and history sync.",
+                fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 3.dp, bottom = 6.dp))
+            if (youtube.accounts.isEmpty()) {
+                Text(if (youtube.connecting) "Finishing sign-in…" else "No YouTube account connected.",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+            } else youtube.accounts.forEach { account ->
+                AccountRow(account, active = account.id == youtube.activeId, busy = youtube.connecting,
+                    onSwitch = { onSwitchYouTube(account.id) },
+                    onDefault = { onDefaultYouTube(account.id) },
+                    onRename = { openRename("youtube", account) },
+                    onRemove = { onRemoveYouTube(account.id) })
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(top = 6.dp)) {
+                if (youtube.connecting) OutlinedButton(onClick = onCancelConnect, shape = ButtonShape) { Text("Cancel sign-in", fontSize = 14.sp) }
+                else {
+                    Button(onClick = onConnect, shape = ButtonShape) {
+                        Text(if (youtube.accounts.isEmpty()) "Connect YouTube" else "Add YouTube account", fontSize = 14.sp)
+                    }
+                    if (youtube.accounts.isEmpty()) TextButton(onClick = onWebSignIn) { Text("Sign in using browser", fontSize = 14.sp) }
+                }
+            }
+            youtube.error?.let { Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp)) }
+        }
+        CardDivider()
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("Spotify", fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            Text("Recommendations and account playlists use the selected Spotify account.",
+                fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 3.dp, bottom = 6.dp))
+            if (spotify.accounts.isEmpty()) {
+                Text(if (spotify.connecting) "Finishing sign-in…" else "No Spotify account connected.",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+            } else spotify.accounts.forEach { account ->
+                AccountRow(account, active = account.id == spotify.activeId, busy = spotify.connecting,
+                    onSwitch = { onSwitchSpotify(account.id) },
+                    onDefault = { onDefaultSpotify(account.id) },
+                    onRename = { openRename("spotify", account) },
+                    onRemove = { onRemoveSpotify(account.id) })
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(top = 6.dp)) {
+                Button(onClick = onConnectSpotify, shape = ButtonShape, enabled = !spotify.connecting) {
+                    Text(if (spotify.accounts.isEmpty()) "Connect Spotify" else "Add Spotify account", fontSize = 14.sp)
+                }
+                if (spotify.accounts.isNotEmpty()) TextButton(onClick = onDisconnectSpotify) { Text("Sign out current", fontSize = 14.sp) }
+            }
+            spotify.error?.let { Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp)) }
+        }
+    }
+    if (renameId.isNotBlank()) AlertDialog(
+        onDismissRequest = { renameId = "" },
+        title = { Text("Rename account") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Give this sign-in a name you recognise.", fontSize = 14.sp)
+                OutlinedTextField(value = renameValue, onValueChange = { renameValue = it.take(80) },
+                    singleLine = true, label = { Text("Account name") })
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val id = renameId; val value = renameValue
+                renameId = ""
+                if (id.isNotBlank()) {
+                    if (renameProvider == "spotify") onRenameSpotify(id, value) else onRenameYouTube(id, value)
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = { renameId = "" }) { Text("Cancel") } })
+}
+
+@Composable
+private fun AccountRow(account: labs.rtensor.music.data.ProviderAccountSummary, active: Boolean, busy: Boolean,
+    onSwitch: () -> Unit, onDefault: () -> Unit, onRename: () -> Unit, onRemove: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).background(if (active) scheme.primary else scheme.surfaceVariant,
                 if (LocalLook.current.classic) RectangleShape else CircleShape), contentAlignment = Alignment.Center) {
-                if (google != null || youtube.connected) Text(displayName.trim().take(1).uppercase(), fontSize = 20.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onPrimary)
-                else Icon(Icons.Outlined.AccountCircle, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(account.label.trim().take(1).uppercase().ifBlank { "A" }, fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium, color = if (active) scheme.onPrimary else scheme.onSurfaceVariant)
             }
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(displayName, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(detail, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                Text(account.label, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(buildString {
+                    append(if (active) "Signed in" else "Saved")
+                    if (account.default) append(" · Default")
+                    if (account.name.isNotBlank() && !account.name.equals(account.label, ignoreCase = true)) append(" · ${account.name}")
+                }, fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        CardDivider(start = 16.dp)
-        StatusLine("Google account", google != null, if (google != null) "Chosen on this device" else "Not chosen")
-        StatusLine("YouTube Music", youtube.connected, when {
-            youtube.connected -> "Connected" + youtube.name.takeIf { it.isNotBlank() }?.let { " ┬╖ $it" }.orEmpty()
-            youtube.connecting -> "Finishing sign-inΓÇª"
-            else -> "Not connected"
-        })
-        AnimatedVisibility(state.googleBusy || youtube.connecting,
-            enter = if (state.reducedMotion) EnterTransition.None else expandVertically() + fadeIn(),
-            exit = if (state.reducedMotion) ExitTransition.None else shrinkVertically() + fadeOut()) {
-            LoadingLine(true, state.reducedMotion)
-        }
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            (state.googleError ?: youtube.error)?.let { Text(it, fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.primary) }
-            val wide = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            when {
-                state.googleBusy -> OutlinedButton(onClick = onCancelGoogle, modifier = wide, shape = ButtonShape) { Text("Cancel Google sign-in", fontSize = 15.sp) }
-                youtube.connecting -> {
-                    Text("Finish sign-in on YouTubeΓÇÖs page.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = onCancelConnect, modifier = wide, shape = ButtonShape) { Text("Cancel sign-in", fontSize = 15.sp) }
-                }
-                google == null && !youtube.connected -> {
-                    Button(onClick = onGoogleSignIn, modifier = wide, shape = ButtonShape) { Text("Sign in with Google", fontSize = 15.sp) }
-                    Text("Choose a Gmail account on this phone to connect YouTube Music. Google may ask you to confirm sign-in.",
-                        fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = onWebSignIn) { Text("Sign in using browser", fontSize = 15.sp) }
-                }
-                google != null && !youtube.connected -> {
-                    Button(onClick = onConnect, modifier = wide, shape = ButtonShape) { Text("Connect YouTube Music", fontSize = 15.sp) }
-                    Text("Finishes syncing ${google.email}. YouΓÇÖll return here automatically.", fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow {
-                        TextButton(onClick = onGoogleSignIn) { Text("Change Google account", fontSize = 15.sp) }
-                        TextButton(onClick = onGoogleSignOut) { Text("Sign out", fontSize = 15.sp) }
-                    }
-                }
-                else -> {
-                    OutlinedButton(onClick = if (google != null) onGoogleSignIn else onConnect, modifier = wide, shape = ButtonShape) {
-                        Text(if (google != null) "Change Google account" else "Change account", fontSize = 15.sp)
-                    }
-                    FlowRow {
-                        TextButton(onClick = if (google != null) onGoogleSignOut else onDisconnect) { Text("Sign out", fontSize = 15.sp) }
-                        if (google == null) TextButton(onClick = onGoogleSignIn) { Text("Link Google account", fontSize = 15.sp) }
-                    }
-                }
-            }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            if (!active) TextButton(onClick = onSwitch, enabled = !busy) { Text("Switch", fontSize = 13.sp) }
+            if (!account.default) TextButton(onClick = onDefault) { Text("Set default", fontSize = 13.sp) }
+            TextButton(onClick = onRename) { Text("Rename", fontSize = 13.sp) }
+            TextButton(onClick = onRemove) { Text("Remove", fontSize = 13.sp, color = scheme.error) }
         }
     }
 }

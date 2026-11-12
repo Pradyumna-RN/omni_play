@@ -23,14 +23,18 @@ internal class SpotifyCatalogueService : Service() {
             else {
                 val operation = data.readString().orEmpty()
                 val json = data.readString().orEmpty()
-                require(json.length <= 16384 && operation in setOf("profile", "home", "radio", "search", "collection", "playlists", "library", "disconnect"))
+                require(json.length <= 16384 && operation in setOf("profile", "home", "radio", "search", "collection", "playlists", "library", "disconnect", "session", "switch"))
                 val receiver = SpotifyCatalogueProtocol.readReceiver(data)
                 main.post {
                     val job = scope.launch(start = CoroutineStart.LAZY) {
                         try {
                             val runtime = SpotifyWebRuntime.get(applicationContext)
-                            val result = if (operation == "disconnect") { runtime.disconnect(); JSONObject() }
-                                else runtime.call(operation, JSONObject(json))
+                            val result = when (operation) {
+                                "disconnect" -> { runtime.disconnect(); JSONObject() }
+                                "session" -> JSONObject().put("cookie", runtime.currentCookie())
+                                "switch" -> runtime.switchTo(JSONObject(json).optString("cookie"))
+                                else -> runtime.call(operation, JSONObject(json))
+                            }
                             receiver.send(0, Bundle().apply { putString("result", result.toString()) })
                         } catch (_: TimeoutCancellationException) {
                             receiver.send(1, Bundle().apply { putString("error", "TIMEOUT") })
