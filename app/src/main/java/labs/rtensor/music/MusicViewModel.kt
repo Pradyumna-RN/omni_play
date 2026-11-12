@@ -185,7 +185,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var playlistsJob: Job? = null
     private var playlistJob: Job? = null
     private var playlistMutation: Job? = null
-    private val searchSuggestions by lazy { SearchSuggestions(viewModelScope, youtube::suggestions, publish = { query, suggestions, busy ->
+    private val searchSuggestions by lazy { SearchSuggestions(viewModelScope, { query ->
+        youtube.suggestions(query, mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO)
+    }, publish = { query, suggestions, busy ->
         mutable.update { if (it.query == query) it.copy(suggestions = suggestions, suggestionsBusy = busy) else it }
     }) }
     private val updater = GitHubUpdater(application)
@@ -840,10 +842,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             mutable.update { it.copy(searching = true, searched = true, error = null, errorDiagnostic = "", results = emptyList()) }
             try {
                 val engine = mutable.value.recommendationEngine
-                // In the YouTube Videos source, the Music tab behaves like YouTube Music, so search songs;
-                // other tabs/search contexts behave like regular YouTube video search.
-                val videos = engine == RecommendationEngine.YOUTUBE_VIDEO &&
-                    mutable.value.homeFilter?.equals("music", ignoreCase = true) != true
+                // The YouTube Videos source searches regular YouTube on every chip, including Music.
+                // Music-chip playback/radio still uses the YouTube Music automix.
+                val videos = engine == RecommendationEngine.YOUTUBE_VIDEO
                 val results = youtube.search(query, videos = videos)
                 mutable.update { it.copy(results = results, searching = false) }
             } catch (e: CancellationException) { throw e }

@@ -114,9 +114,20 @@ async function libraryPlaylists(api) {
   return result;
 }
 
-export async function searchSuggestions(api, query) {
+export async function searchSuggestions(api, query, videos = false) {
   const input = String(query || '').trim().slice(0, 400);
   if (!input || /^https?:\/\//i.test(input)) return { suggestions: [] };
+  if (videos) {
+    // The YouTube Videos source completes queries with regular YouTube, not YouTube Music.
+    const page = await api.getSearchSuggestions(input), seen = new Set(), suggestions = [];
+    for (const entry of page || []) {
+      const query = typeof entry === 'string' ? entry : text(entry);
+      if (!query || seen.has(query.toLocaleLowerCase())) continue;
+      seen.add(query.toLocaleLowerCase()); suggestions.push({ text: query });
+      if (suggestions.length === 8) break;
+    }
+    return { suggestions };
+  }
   const page = await api.music.getSearchSuggestions(input), seen = new Set(), suggestions = [];
   for (const section of page || []) for (const node of section.contents || []) {
     const song = isMusic(node) ? track(node) : null;

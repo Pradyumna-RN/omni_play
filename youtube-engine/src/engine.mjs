@@ -482,7 +482,7 @@ globalThis.musicCall = async (id, method, args) => {
     switch (method) {
       case 'suggestions':
         if (desiredSuggestions?.id !== id) throw new DOMException('Stale suggestions', 'AbortError');
-        result = await searchSuggestions(api, args.query); break;
+        result = await searchSuggestions(api, args.query, args.videos === true); break;
       case 'search': {
         if (args.videos === true) {
           // Regular YouTube search (WEB client); videos only, playable audio.
