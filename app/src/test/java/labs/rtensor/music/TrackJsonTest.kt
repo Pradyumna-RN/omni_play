@@ -3,6 +3,8 @@ package labs.rtensor.music
 import labs.rtensor.music.data.Track
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -12,6 +14,13 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class TrackJsonTest {
     private fun json(spotifyId: String) = JSONObject().put("id", "x").put("title", "T").put("url", "u").put("spotifyId", spotifyId)
+
+    @Test fun trackMusicFlagRoundTripsAndDefaultsToTrue() {
+        val video = Track("yt:video", "V", "A", "https://www.youtube.com/watch?v=video", isMusic = false)
+        assertFalse(Track.fromJson(video.json()).isMusic)
+        val plain = Track.fromJson(JSONObject().put("id", "x").put("title", "T").put("url", "u"))
+        assertTrue(plain.isMusic)
+    }
 
     @Test fun onlyWellFormedSpotifyIdsSurviveReading() {
         assertEquals("4uLU6hMCjMI75M1A2tKUQC", Track.fromJson(json("4uLU6hMCjMI75M1A2tKUQC")).spotifyId)

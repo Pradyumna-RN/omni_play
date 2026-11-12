@@ -20,7 +20,9 @@ class YouTubeSource(context: Context) {
         val data = runtime.call("suggestions", JSONObject().put("query", query).put("videos", videos)).getJSONArray("suggestions")
         return (0 until data.length()).map { i -> data.getJSONObject(i).let { SearchSuggestion(it.getString("text"), it.optJSONObject("track")?.let(Track::fromJson)) } }
     }
-    suspend fun search(query: String, videos: Boolean = false): List<Track> = tracks(runtime.call("search", JSONObject().put("query", query).put("videos", videos)))
+    /** Regular YouTube search returns full videos: searches made as "videos" never count as music. */
+    suspend fun search(query: String, videos: Boolean = false): List<Track> =
+        tracks(runtime.call("search", JSONObject().put("query", query).put("videos", videos)), music = !videos)
     suspend fun collection(entry: FeedEntry): List<Track> = tracks(runtime.call("collection",
         JSONObject().put("id", entry.browseId.ifBlank { entry.id }).put("kind", entry.kind)))
     suspend fun home(more: Boolean = false, filter: String? = null): HomeFeed {
@@ -35,7 +37,8 @@ class YouTubeSource(context: Context) {
         if (track.source != Source.YOUTUBE) return emptyList()
         val videoId = track.id.removePrefix("yt:").takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) } ?: return emptyList()
         val skip = exclude.toSet() + track.id
-        return tracks(runtime.call("radio", JSONObject().put("videoId", videoId).put("videos", videos).put("musicContext", musicContext))).filter { it.id !in skip }
+        return tracks(runtime.call("radio", JSONObject().put("videoId", videoId).put("videos", videos).put("musicContext", musicContext)), music = !videos)
+            .filter { it.id !in skip }
     }
     suspend fun explore(): HomeFeed = feed(runtime.call("explore"))
     suspend fun browse(entry: FeedEntry, more: Boolean = false): HomeFeed = feed(runtime.call("browse", JSONObject().put("id", entry.browseId).put("params", entry.params).put("more", more)))
@@ -80,9 +83,12 @@ class YouTubeSource(context: Context) {
         runtime.call("confirm-playback", JSONObject().put("videoId", videoId).put("playbackPath", path))
     }
 
-    private fun tracks(data: JSONObject): List<Track> {
+    /** Maps engine tracks; regular-YouTube (non-music) results are tagged so Smart Downloads leaves them out. */
+    private fun tracks(data: JSONObject, music: Boolean = true): List<Track> {
         val items = data.getJSONArray("tracks")
-        return (0 until items.length()).map { Track.fromJson(items.getJSONObject(it)) }
+        return (0 until items.length()).map { i ->
+            Track.fromJson(items.getJSONObject(i)).let { track -> if (music) track else track.copy(isMusic = false) }
+        }
     }
 
 }

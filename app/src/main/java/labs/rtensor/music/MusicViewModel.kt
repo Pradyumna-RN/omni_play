@@ -1173,12 +1173,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun actionMessage(message: String?) { mutable.update { it.copy(actionMessage = message) } }
 
-    /** Saves YouTube songs on this device; Spotify-only and local songs have nothing to download. */
-    fun download(tracks: List<Track>) {
+    /** Saves YouTube songs on this device; Spotify-only and local songs have nothing to download.
+     *  Smart Downloads passes [smart] so those entries can be kept apart from manual ones. */
+    fun download(tracks: List<Track>, smart: Boolean = false) {
         val eligible = tracks.filter { it.source == Source.YOUTUBE && !library.isRemoved(it) }.distinctBy { it.libraryKey() }
         if (eligible.isEmpty()) { actionMessage("Only YouTube songs can be downloaded."); return }
         val fresh = eligible.count { !downloadsHolder.store.has(it) }
-        downloadsHolder.manager.enqueue(eligible)
+        downloadsHolder.manager.enqueue(eligible, smart)
         actionMessage(when { fresh == 0 -> "Already downloaded."; fresh == 1 -> "Downloading ${eligible.first().title}"; else -> "Downloading $fresh songs" })
     }
     fun removeDownload(track: Track) {
@@ -1222,7 +1223,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val seen = mutableSetOf<String>()
                 val candidates = mutableListOf<Track>()
                 fun add(track: Track) {
-                    if (track.source != Source.YOUTUBE || library.isRemoved(track)) return
+                    // Only music: a regular YouTube video in the feed or the history is never a smart download.
+                    if (track.source != Source.YOUTUBE || library.isRemoved(track) || !track.isMusic) return
                     if (!seen.add(track.libraryKey())) return
                     candidates.add(track)
                 }
@@ -1233,16 +1235,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val smartSet = candidates.take(max)
                 val smartKeys = smartSet.map { it.libraryKey() }.toSet()
                 val downloadedKeys = mutable.value.downloadedKeys
-                val room = (max - mutable.value.downloads.size).coerceAtLeast(0)
+                val smartDownloaded = mutable.value.downloads.filter { it.smart }
+                val room = (max - smartDownloaded.size).coerceAtLeast(0)
                 val toDownload = smartSet.filter { it.libraryKey() !in downloadedKeys }.take(room)
-                if (toDownload.isNotEmpty()) download(toDownload)
-                val over = (mutable.value.downloads.size - max).coerceAtLeast(0)
+                if (toDownload.isNotEmpty()) download(toDownload, smart = true)
+                val over = (smartDownloaded.size - max).coerceAtLeast(0)
                 if (over > 0) {
-                    mutable.value.downloads.filter { it.track.libraryKey() !in smartKeys }
+                    // Manual downloads are never removed by Smart Downloads.
+                    smartDownloaded.filter { it.track.libraryKey() !in smartKeys }
                         .take(over).forEach { removeDownload(it.track) }
                 }
                 mutable.update { it.copy(
-                    smartDownloadsMessage = "Smart downloads · ${mutable.value.downloads.size} of $max kept offline") }
+                    smartDownloadsMessage = "Smart downloads · ${mutable.value.downloads.count { it.smart }} of $max kept offline") }
             } catch (e: Exception) {
                 mutable.update { it.copy(smartDownloadsMessage = "Smart downloads: ${e.message.orEmpty()}" ) }
             } finally {

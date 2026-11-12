@@ -33,13 +33,15 @@ class DownloadManager(private val store: DownloadStore, private val resolve: sus
     private val onChange: () -> Unit = {}) {
     private val state = MutableStateFlow(DownloadProgress())
     private val jobs = HashMap<String, Job>()
+    private val provenance = HashMap<String, Boolean>()
     private val gate = Semaphore(2)
     val progress: StateFlow<DownloadProgress> = state
 
-    @Synchronized fun enqueue(tracks: Collection<Track>) {
+    @Synchronized fun enqueue(tracks: Collection<Track>, smart: Boolean = false) {
         for (track in tracks) {
             val key = track.libraryKey()
             if (track.source != Source.YOUTUBE || store.has(track) || jobs.containsKey(key)) continue
+            provenance[key] = smart || provenance[key] == true
             state.update { it.copy(active = it.active + (key to -1f), failed = it.failed - key) }
             jobs[key] = scope.launch { gate.withPermit { run(track, key) } }
         }
@@ -48,12 +50,13 @@ class DownloadManager(private val store: DownloadStore, private val resolve: sus
     @Synchronized fun cancel(track: Track) {
         val key = track.libraryKey()
         jobs.remove(key)?.cancel()
+        provenance.remove(key)
         state.update { it.copy(active = it.active - key) }
         store.partFile(track).delete()
     }
 
     @Synchronized fun cancelAll() {
-        jobs.values.forEach { it.cancel() }; jobs.clear()
+        jobs.values.forEach { it.cancel() }; jobs.clear(); provenance.clear()
         state.update { it.copy(active = emptyMap()) }
     }
 
@@ -69,7 +72,7 @@ class DownloadManager(private val store: DownloadStore, private val resolve: sus
             }
             failure?.let { error -> state.update { it.copy(failed = it.failed + (key to (error.message ?: "Download failed"))) } }
         } finally {
-            synchronized(this) { jobs.remove(key) }
+            synchronized(this) { jobs.remove(key); provenance.remove(key) }
             state.update { it.copy(active = it.active - key) }
             onChange()
         }
@@ -100,7 +103,8 @@ class DownloadManager(private val store: DownloadStore, private val resolve: sus
         val final = store.finalFile(track, DownloadStore.extensionFor(audio.mimeType))
         final.delete()
         if (!part.renameTo(final)) { part.copyTo(final, overwrite = true); part.delete() }
-        store.commit(track, final)
+        val smart = synchronized(this) { provenance.remove(key) } ?: false
+        store.commit(track, final, smart)
     }
 
     private fun request(audio: ResolvedAudio, url: String) = Request.Builder().url(url).apply {

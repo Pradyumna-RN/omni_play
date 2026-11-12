@@ -4,11 +4,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** One song saved on this device for offline playback. */
-data class DownloadedSong(val track: Track, val fileName: String, val bytes: Long, val savedAt: Long) {
-    fun json(): JSONObject = JSONObject().put("track", track.json()).put("file", fileName).put("bytes", bytes).put("at", savedAt)
+/** One song saved on this device for offline playback. [smart] is true when Smart Downloads chose it, so the two can stay apart on screen. */
+data class DownloadedSong(val track: Track, val fileName: String, val bytes: Long, val savedAt: Long, val smart: Boolean = false) {
+    fun json(): JSONObject = JSONObject().put("track", track.json()).put("file", fileName).put("bytes", bytes).put("at", savedAt).put("smart", smart)
     companion object {
-        fun parse(o: JSONObject) = DownloadedSong(Track.fromJson(o.getJSONObject("track")), o.getString("file"), o.optLong("bytes"), o.optLong("at"))
+        fun parse(o: JSONObject) = DownloadedSong(Track.fromJson(o.getJSONObject("track")), o.getString("file"), o.optLong("bytes"), o.optLong("at"), o.optBoolean("smart", false))
     }
 }
 
@@ -32,8 +32,8 @@ class DownloadStore(private val directory: File) {
     fun partFile(track: Track): File = File(directory.also { it.mkdirs() }, "${safeName(track)}.part")
     fun finalFile(track: Track, extension: String): File = File(directory.also { it.mkdirs() }, "${safeName(track)}.$extension")
 
-    @Synchronized fun commit(track: Track, file: File) {
-        songs = songs + (track.libraryKey() to DownloadedSong(track.copy(playlistItemId = ""), file.name, file.length(), System.currentTimeMillis()))
+    @Synchronized fun commit(track: Track, file: File, smart: Boolean = false) {
+        songs = songs + (track.libraryKey() to DownloadedSong(track.copy(playlistItemId = ""), file.name, file.length(), System.currentTimeMillis(), smart))
         persist()
     }
 
