@@ -1,4 +1,4 @@
-﻿package labs.rtensor.music.ui
+package labs.rtensor.music.ui
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -136,7 +136,7 @@ internal fun LazyListScope.homeShelves(state: MusicState, fromListening: List<Tr
         val detail = when {
             state.recommendationEngine == RecommendationEngine.SPOTIFY -> "Radio from Spotify"
             look.soft || topArtists.isEmpty() -> "From what you play most on this phone"
-            else -> "Your sound ┬╖ ${topArtists.joinToString(" ┬╖ ")}"
+            else -> "Your sound · ${topArtists.joinToString(" · ")}"
         }
         Shelf("01", "Next up for you", detail, action = {
             if (state.forYou.isNotEmpty()) ShelfButton("Play mix") { onPlay(state.forYou.first(), state.forYou) }
@@ -304,7 +304,7 @@ private val TileSize = 112.dp
 private fun TileGrid(tracks: List<Track>, onPlay: (Track) -> Unit) {
     val state = rememberLazyGridState()
     val rows = if (tracks.size >= 4) 2 else 1
-    LazyHorizontalGrid(GridCells.Fixed(rows), Modifier.fillMaxWidth().height((TileSize + 46.dp) * rows + 12.dp * (rows - 1)).testTag("shelf:again"),
+    LazyHorizontalGrid(GridCells.Fixed(rows), Modifier.fillMaxWidth().height((TileSize + 74.dp) * rows + 12.dp * (rows - 1)).testTag("shelf:again"),
         state = state, flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
         verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsIndexed(tracks, key = { _, t -> "again:${t.libraryKey()}" }, contentType = { _, _ -> "tile" }) { _, track ->
@@ -327,10 +327,10 @@ private fun Tile(track: Track, onClick: () -> Unit) {
         Artwork(track, frame, size = TileSize)
         Text(track.title, Modifier.padding(top = 6.dp), fontFamily = if (look.soft) ShelfSoft else ShelfArchivo,
             fontWeight = if (look.soft) FontWeight.Medium else FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 17.sp,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, color = scheme.onBackground)
+            maxLines = 2, overflow = TextOverflow.Ellipsis, color = scheme.onBackground)
         Text(if (look.classic) track.artist.uppercase(Locale.ROOT) else track.artist,
             style = if (look.classic) MonoSmall.copy(fontSize = 10.sp) else TextStyle(fontFamily = if (look.soft) ShelfSoft else ShelfArchivo, fontSize = 12.sp, lineHeight = 16.sp),
-            maxLines = 1, overflow = TextOverflow.Ellipsis, color = scheme.onSurfaceVariant)
+            maxLines = 2, overflow = TextOverflow.Ellipsis, color = scheme.onSurfaceVariant)
     }
 }
 
@@ -366,7 +366,7 @@ private fun MixCard(mix: HomeMix, onClick: () -> Unit) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .35f to Color.Transparent, 1f to Color.Black.copy(alpha = .86f))))
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
-                if (look.classic) Text("MIX ┬╖ ${mix.tracks.size}", style = MonoSmall, color = Paper)
+                if (look.classic) Text("MIX · ${mix.tracks.size}", style = MonoSmall, color = Paper)
                 val title = when {
                     look.soft -> TextStyle(fontFamily = ShelfSoft, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 26.sp, letterSpacing = (-.6).sp)
                     look.classic -> TextStyle(fontFamily = ShelfDisplay, fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, lineHeight = 27.sp)

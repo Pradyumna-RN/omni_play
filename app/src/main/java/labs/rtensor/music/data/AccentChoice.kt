@@ -2,7 +2,7 @@ package labs.rtensor.music.data
 
 /**
  * The accent the app uses for its one strong colour. [SIGNAL] is stored under its original name
- * but is Hum's Berry pink: it is the default for new installs and for anyone who never picked one.
+ * but is Hum's Berry red: it is the default for new installs and for anyone who never picked one.
  * [COVER] takes the colour from the artwork that is playing, and shows Berry when there is none.
  * The colours themselves live with the theme (ui/Accent.kt); this is only what is stored.
  */

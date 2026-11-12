@@ -92,17 +92,17 @@ internal data class Look(
     val field: Shape get() = when (choice) { LookChoice.CLASSIC -> RectangleShape; LookChoice.SOFT -> RoundedCornerShape(14.dp); LookChoice.ROOM -> RoundedCornerShape(24.dp); LookChoice.HUM -> RoundedCornerShape(percent = 50) }
 }
 
-/** Hum, Berry: a plum-black night, a pink-tinted paper day, and one hot pink accent. */
-internal val HumNight = Color(0xFF150B14)
-internal val HumPanel = Color(0xFF241322)
-internal val HumDock = Color(0xFF1B0E1A)
+/** Hum: a deep-black night, a paper day, and one hot red accent. */
+internal val HumNight = Color(0xFF060608)
+internal val HumPanel = Color(0xFF16151A)
+internal val HumDock = Color(0xFF0C0B0F)
 internal val HumPaper = Color(0xFFFBF1F7)
 internal val HumDayPanel = Color(0xFFF0DCE9)
 internal val HumInk = Color(0xFF1E0F1C)
 internal val HumMuted = Color(0xFFB49AAE)
 internal val HumDayMuted = Color(0xFF6E4F66)
-internal val HumPink = Color(0xFFFF4D9D)
-internal val HumPinkDay = Color(0xFFC8176F)
+internal val HumPink = Color(0xFFFF0033)
+internal val HumPinkDay = Color(0xFFC4002B)
 
 internal fun humLook(dark: Boolean): Look = if (dark) Look(
     LookChoice.HUM, dark = true,
@@ -119,7 +119,7 @@ internal fun humLook(dark: Boolean): Look = if (dark) Look(
  * scheme: a gold accent gives a warm brown-black night and a cream day, a blue one a blue-black.
  * Lightness is kept, saturation fades with the accent's own (Ink, a grey cover: no tint), and
  * text and muted text are nudged in lightness only where the new hue would drop them under 4.5:1.
- * Berry pink, Hum's own accent, keeps the original tokens exactly.
+ * Berry red, Hum's own accent, keeps the original tokens exactly.
  */
 internal fun Look.tintedTo(accent: Color): Look {
     if (!hum || accent == HumPink || accent == HumPinkDay) return this

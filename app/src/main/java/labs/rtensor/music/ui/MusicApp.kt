@@ -245,7 +245,7 @@ private fun appleScheme(look: Look, accent: AccentColours): ColorScheme {
     )
 }
 
-/** Hum's Material roles: pink accent, plum surfaces. */
+/** Hum's Material roles: red accent, near-black surfaces. */
 private fun humScheme(look: Look, a: AccentColours) = if (look.dark) darkColorScheme(
     primary = a.accent, onPrimary = a.onAccent,
     background = look.background, onBackground = look.text, surface = look.background, onSurface = look.text,
@@ -676,7 +676,7 @@ fun MusicApp(
                                 onSwitchSpotifyAccount, onRemoveSpotifyAccount, onRenameSpotifyAccount, onDefaultSpotifyAccount)
                             // The YouTube videos source's non-Music chips are YouTube's own video feed:
                             // one continuous column of video cards. The Music chip keeps the YouTube
-                            // Music home UI (shelves), matching the YouTube Music source ΓÇö via
+                            // Music home UI (shelves), matching the YouTube Music source — via
                             // PersonalScreen which lays out From YouTube, Play it again, New to your
                             // ears, Your mixes and Recently played.
                             else -> {
@@ -889,32 +889,31 @@ private fun HumSourceMenu(engine: RecommendationEngine, spotifyConnected: Boolea
     Surface(modifier = modifier.widthIn(min = 236.dp, max = 300.dp), shape = shape,
         color = MaterialTheme.colorScheme.surface, shadowElevation = 18.dp,
         border = BorderStroke(.5.dp, MaterialTheme.colorScheme.outline)) {
-        Column(Modifier.padding(vertical = 8.dp)) {
+        Column(Modifier.padding(vertical = 6.dp)) {
             Text("RECOMMENDATION SOURCE", fontSize = 10.sp, fontWeight = FontWeight.Medium,
                 letterSpacing = .1.em, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 8.dp))
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp))
             RecommendationEngine.entries.forEach { option ->
                 val selected = option == engine
                 val available = option != RecommendationEngine.SPOTIFY || spotifyConnected
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .padding(horizontal = 8.dp)
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    .padding(horizontal = 6.dp)
                     .clip(if (look.classic) RectangleShape else RoundedCornerShape(12.dp))
                     .selectable(selected = selected, role = Role.RadioButton, onClick = {
                         onClose()
                         if (available) onEngine(option) else onConnectSpotify()
                     })
-                    .padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    .padding(start = 10.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(
                         if (selected) accent else MaterialTheme.colorScheme.outline))
                     Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(option.label, fontSize = 15.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (!available) Text("Connect Spotify", fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(option.label, Modifier.weight(1f), fontSize = 15.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    when {
+                        !available -> Text("Sign in", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = accent)
+                        selected -> Icon(Icons.Outlined.Check, "Selected", Modifier.size(18.dp), tint = accent)
                     }
-                    if (selected) Icon(Icons.Outlined.Check, "Selected", Modifier.size(18.dp), tint = accent)
                 }
             }
         }
@@ -958,7 +957,7 @@ private val navTabs = listOf(
 )
 
 /**
- * Hum's floating pill: icons in a rounded dark capsule, with the chosen tab's pink capsule sliding
+ * Hum's floating pill: icons in a rounded dark capsule, with the chosen tab's red capsule sliding
  * between them on a spring. Search is the fourth stop; it opens the field rather than a page.
  */
 @Composable
@@ -1152,7 +1151,7 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
         return
     }
     // YouTube videos Music tab: From YouTube first, then Play it again, New to your ears,
-    // Your mixes, and Recently played at the bottom ΓÇö shelf layout like Explore's music tab.
+    // Your mixes, and Recently played at the bottom — shelf layout like Explore's music tab.
     if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO &&
         state.homeFilter?.equals("music", ignoreCase = true) == true) {
         YouTubeMusicHome(state, recommendations, onPlay, onEntry, onRefresh, onMore, onConnect, listState, active)
@@ -1202,7 +1201,7 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
             SyncBanner(onConnect, motionModifier().padding(top = 16.dp))
         }
         if ((state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE || state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) && state.account.connected && !state.feedPersonalized && hasFeed) item(key = "generic-feed") {
-            NoticeBanner("Your YouTube feed isnΓÇÖt coming through",
+            NoticeBanner("Your YouTube feed isn’t coming through",
                 "YouTube answered as signed out, so this is the general feed. Reconnecting your account usually fixes it.", "Reconnect", onConnect, motionModifier().padding(top = 16.dp))
         }
         if (state.feedError != null && (state.feed.isEmpty() || !state.feedHasMore)) item(key = "feed-error") {
@@ -1222,7 +1221,7 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
                     Spacer(Modifier.height(16.dp))
                     SignalAction("Find music", Icons.Outlined.Search, loading = false, onClick = onSearch)
                 } else {
-                    val label = if (playsToday > 0) "Last played ┬╖ $playsToday today" else "Last played"
+                    val label = if (playsToday > 0) "Last played · $playsToday today" else "Last played"
                     if (look.classic) Text(look.label(label), style = LabelText, modifier = Modifier.padding(bottom = 10.dp))
                     else SectionTitle(label, Modifier.padding(bottom = 6.dp))
                     // The featured row keeps one line per field, so its control never moves as metadata changes.
@@ -1311,7 +1310,7 @@ private fun YouTubeMusicHome(
             }
             if ((state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE || state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) && state.account.connected && !state.feedPersonalized && hasFeed) {
                 item(key = "generic-feed") {
-                    NoticeBanner("Your YouTube feed isnΓÇÖt coming through",
+                    NoticeBanner("Your YouTube feed isn’t coming through",
                         "YouTube answered as signed out, so this is the general feed. Reconnecting your account usually fixes it.", "Reconnect", onConnect, motionModifier().padding(top = 16.dp))
                 }
             }
@@ -1334,7 +1333,7 @@ private fun YouTubeMusicHome(
                     LoadingLine(state.feedBusy && !state.feedAppending, state.reducedMotion)
                 }
             }
-            // 1. From YouTube ΓÇö provider shelves with videos and mixes (providerShelves renders each section's own title)
+            // 1. From YouTube — provider shelves with videos and mixes (providerShelves renders each section's own title)
             val shown = (recommendations.fromListening + recommendations.newToYou + state.history).map { it.libraryKey() }.toSet()
             val providerSections = (state.feed + state.feedContinuations).map { section ->
                 section.copy(items = section.items.filter { entry ->
@@ -1344,7 +1343,7 @@ private fun YouTubeMusicHome(
             if (providerSections.isNotEmpty()) {
                 providerShelves(providerSections, onEntry, 24.dp)
             }
-            // 2. Play it again ΓÇö songs from listening history as tiles
+            // 2. Play it again — songs from listening history as tiles
             val again = playItAgain(state, if (look.soft) 12 else 5)
             if (again.isNotEmpty()) {
                 item(key = "play-it-again") {
@@ -1356,7 +1355,7 @@ private fun YouTubeMusicHome(
                         LazyHorizontalGrid(
                             GridCells.Fixed(rows),
                             Modifier.fillMaxWidth().height(
-                                (112.dp + 46.dp) * rows + 12.dp * (rows - 1)
+                                (112.dp + 74.dp) * rows + 12.dp * (rows - 1)
                             ),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1366,10 +1365,10 @@ private fun YouTubeMusicHome(
                                     .songClickable(track) { onPlay(track, listOf(track)) }) {
                                     Artwork(track, Modifier.size(112.dp).clip(look.card), size = 112.dp)
                                     Text(track.title, Modifier.padding(top = 6.dp), fontSize = 13.sp,
-                                        lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                         color = scheme.onBackground)
                                     Text(track.artist, Modifier.padding(top = 3.dp), fontSize = 12.sp,
-                                        lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                         color = scheme.onSurfaceVariant)
                                 }
                             }
@@ -1392,7 +1391,7 @@ private fun YouTubeMusicHome(
                     }
                 }
             }
-            // 4. Your mixes ΓÇö big cards that play a whole mix
+            // 4. Your mixes — big cards that play a whole mix
             val mixes = homeMixes(state)
             if (mixes.isNotEmpty()) {
                 item(key = "your-mixes") {
@@ -1460,8 +1459,8 @@ private fun YouTubeMusicHome(
 
 /**
  * YouTube Videos home ("All", Gaming, Live and any other non-Music chip): one continuous column of
- * full-bleed 16:9 video cards ΓÇö thumbnail with a duration badge, then channel avatar, title, channel
- * name and the overflow menu ΓÇö exactly the shape of YouTube's phone feed. The provider's shelf
+ * full-bleed 16:9 video cards — thumbnail with a duration badge, then channel avatar, title, channel
+ * name and the overflow menu — exactly the shape of YouTube's phone feed. The provider's shelf
  * headers are deliberately dropped so several "From YouTube" rows never repeat; every video is
  * flattened into one stream and further pages append to the same list as you scroll.
  */
@@ -1492,7 +1491,7 @@ private fun YouTubeVideoFeed(state: MusicState, onPlay: (Track, List<Track>) -> 
                 SyncBanner(onConnect, motionModifier().padding(horizontal = 4.dp, vertical = 12.dp))
             }
             if (state.account.connected && !state.feedPersonalized && tracks.isNotEmpty()) item(key = "generic-feed") {
-                NoticeBanner("Your YouTube feed isnΓÇÖt coming through",
+                NoticeBanner("Your YouTube feed isn’t coming through",
                     "YouTube answered as signed out, so this is the general feed. Reconnecting your account usually fixes it.",
                     "Reconnect", onConnect, motionModifier().padding(horizontal = 4.dp, vertical = 12.dp))
             }
@@ -1525,8 +1524,8 @@ private fun YouTubeVideoCard(entry: FeedEntry, onPlay: (Track, List<Track>) -> U
     // Play the video on its own so autoplay seeds this video's own next recommendations, not the
     // fixed order of the feed. Two different videos therefore continue differently.
     val play = { onPlay(track, listOf(track)) }
-    // YouTube's metadata line under the title: "Channel ┬╖ 1.2M views ┬╖ 2 days ago".
-    val meta = remember(entry) { listOf(entry.artist.ifBlank { track.artist }, entry.views, entry.published).filter { it.isNotBlank() }.joinToString(" ┬╖ ") }
+    // YouTube's metadata line under the title: "Channel · 1.2M views · 2 days ago".
+    val meta = remember(entry) { listOf(entry.artist.ifBlank { track.artist }, entry.views, entry.published).filter { it.isNotBlank() }.joinToString(" · ") }
     Column(modifier.fillMaxWidth().padding(vertical = 8.dp).songClickable(track, onClick = play)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceVariant)) {
             Artwork(track, Modifier.fillMaxSize(), size = 480.dp)
@@ -1658,7 +1657,7 @@ private fun LastPlayedRow(track: Track, time: String, onClick: () -> Unit) {
         Artwork(track, Modifier.size(52.dp).clip(LocalLook.current.art), size = 52.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(track.title, style = DisplayStyle, fontSize = 18.sp, lineHeight = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.title, style = DisplayStyle, fontSize = 18.sp, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(track.artist, fontSize = 14.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (time.isNotEmpty()) {
@@ -1984,7 +1983,7 @@ private fun SearchResults(state: MusicState, onPlay: (Track, List<Track>) -> Uni
         when {
             state.searching -> {
                 LoadingLine(true, state.reducedMotion)
-                Text("Looking on YouTubeΓÇª", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
+                Text("Looking on YouTube…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
             }
             state.results.isNotEmpty() -> {
                 val count = state.results.size
@@ -2168,7 +2167,7 @@ private fun HistoryList(state: MusicState, onPlay: (Track, List<Track>) -> Unit,
     val events = state.playEvents
     if (events.isEmpty()) {
         EmptyState(if (state.trackHistory) "Your listening, day by day" else "History is off",
-            if (state.trackHistory) "Songs you listen to for more than a few seconds show up here, with how long you listened." else "Turn on listening history in Settings ΓÇ║ Privacy.", Glyph.History)
+            if (state.trackHistory) "Songs you listen to for more than a few seconds show up here, with how long you listened." else "Turn on listening history in Settings › Privacy.", Glyph.History)
         return
     }
     val days = remember(events) { ListeningHistory.days(events) }
@@ -2179,7 +2178,7 @@ private fun HistoryList(state: MusicState, onPlay: (Track, List<Track>) -> Unit,
             Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile("${stats.minutesThisWeek}", "minutes this week", Modifier.weight(1f))
                 StatTile("${stats.playsThisWeek}", "plays this week", Modifier.weight(1f))
-                StatTile(stats.topArtist ?: "ΓÇö", "top artist", Modifier.weight(1.3f), small = true)
+                StatTile(stats.topArtist ?: "—", "top artist", Modifier.weight(1.3f), small = true)
             }
         }
         days.forEach { day ->
@@ -2215,10 +2214,10 @@ private fun playingColour(): Color {
     return remember(accent, ground, text) { closestLightness(accent) { contrastRatio(it, ground) >= MinTextContrast } ?: text }
 }
 
-/** "Playing ┬╖" before the artist, so the playing song is never marked by colour alone. */
+/** "Playing ·" before the artist, so the playing song is never marked by colour alone. */
 @Composable
 private fun PlayingTag(colour: Color) {
-    Text("Playing ┬╖ ", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colour, maxLines = 1)
+    Text("Playing · ", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colour, maxLines = 1)
 }
 
 @Composable
@@ -2234,7 +2233,7 @@ private fun HistoryRow(event: PlayEvent, time: String, current: Boolean, onPlay:
             val listened = clock(event.listenedMs)
             Row(Modifier.padding(top = 3.dp)) {
                 if (current) PlayingTag(playingColour)
-                Text(listOf(track.artist, "$time ┬╖ $listened" + if (event.skipped) " ┬╖ skipped" else "").filter { it.isNotBlank() }.joinToString(" ┬╖ "),
+                Text(listOf(track.artist, "$time · $listened" + if (event.skipped) " · skipped" else "").filter { it.isNotBlank() }.joinToString(" · "),
                     fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -2242,7 +2241,7 @@ private fun HistoryRow(event: PlayEvent, time: String, current: Boolean, onPlay:
     }
 }
 
-/** Motion for the player: Material emphasized curves, 160ΓÇô240 ms, no bounces or scaling. */
+/** Motion for the player: Material emphasized curves, 160–240 ms, no bounces or scaling. */
 private const val QuickMs = 160
 private const val SwapMs = 180
 
@@ -2398,9 +2397,9 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                     HorizontalDivider(color = scheme.outline, thickness = .5.dp)
                     Text(when {
                         !state.autoplay -> "The queue ends here. Turn on Autoplay radio in Settings to keep going."
-                        state.radioLoading -> "Getting recommendationsΓÇª"
+                        state.radioLoading -> "Getting recommendations…"
                         state.radioError != null -> state.radioError
-                        track.source == labs.rtensor.music.data.Source.LOCAL -> "Local recording ┬╖ choose another song or add recordings to the queue."
+                        track.source == labs.rtensor.music.data.Source.LOCAL -> "Local recording · choose another song or add recordings to the queue."
                         else -> "Recommendations continue after this queue."
                     },
                         fontSize = 12.sp, lineHeight = 18.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp))
@@ -2441,13 +2440,13 @@ private fun NowTitle(track: Track, reduced: Boolean, saved: Boolean, onSave: () 
     }
 }
 
-/** "Finding audioΓÇª" or "BufferingΓÇª" in a reserved line, so the controls never jump when loading starts or stops. */
+/** "Finding audio…" or "Buffering…" in a reserved line, so the controls never jump when loading starts or stops. */
 @Composable
 private fun LoadingNote(state: MusicState, loading: Boolean, reduced: Boolean, top: Dp) {
     val look = LocalLook.current
     Box(Modifier.padding(top = top).height(16.dp)) {
         androidx.compose.animation.AnimatedVisibility(loading, enter = fadeIn(tween(if (reduced) 0 else QuickMs)), exit = fadeOut(tween(if (reduced) 0 else QuickMs))) {
-            Text(look.label(if (state.resolving) "Finding audioΓÇª" else "BufferingΓÇª"), style = if (look.classic) MonoSmall else TextStyle(fontFamily = font, fontSize = 12.sp),
+            Text(look.label(if (state.resolving) "Finding audio…" else "Buffering…"), style = if (look.classic) MonoSmall else TextStyle(fontFamily = font, fontSize = 12.sp),
                 color = MaterialTheme.colorScheme.onSurface, lineHeight = 16.sp)
         }
     }
@@ -2551,7 +2550,7 @@ private fun AudioComparison(state: MusicState, onProcessing: (Boolean) -> Unit) 
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (side) { SpeakerLights(report, processed, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
-                    Text(if (side) listOfNotNull("Processed", layout).joinToString(" ┬╖ ") else "Original", fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1,
+                    Text(if (side) listOfNotNull("Processed", layout).joinToString(" · ") else "Original", fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1,
                         fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
                         // The side not chosen stays readable on a cover-tone ground too (muted grey was 3.5:1).
                         color = if (!ready) scheme.onSurfaceVariant else if (on) scheme.onSurface else scheme.onSurface.copy(alpha = .85f))
@@ -2569,23 +2568,23 @@ private fun comparisonDetail(state: MusicState): String {
     val report = audio.report
     return when {
         !audio.available -> "Original audio only on this build"
-        state.loadingTrack != null || report == null -> "Waiting for audioΓÇª"
+        state.loadingTrack != null || report == null -> "Waiting for audio…"
         !report.comparisonAvailable -> when (report.sourceChannels) {
-            1 -> "Mono ┬╖ original audio"
-            2 -> "Stereo ┬╖ original audio"
-            else -> "${report.sourceChannels} channels ┬╖ original audio" + (report.unavailableReason?.let { " ┬╖ $it" } ?: "")
+            1 -> "Mono · original audio"
+            2 -> "Stereo · original audio"
+            else -> "${report.sourceChannels} channels · original audio" + (report.unavailableReason?.let { " · $it" } ?: "")
         }
         audio.comparisonPending -> {
             val target = when {
                 !audio.selectedProcessed -> "Original"
                 else -> "Processed"
             }
-            if (!state.playing || state.buffering || state.resolving) "$target ┬╖ ready when you play"
-            else "Switching to ${target.lowercase()}ΓÇª"
+            if (!state.playing || state.buffering || state.resolving) "$target · ready when you play"
+            else "Switching to ${target.lowercase()}…"
         }
-        !report.processingEnabled -> if (report.inputPositions.size == 2) "Stereo ┬╖ original audio" else "Front L/R only ┬╖ ${report.inputPositions.size}-channel source"
+        !report.processingEnabled -> if (report.inputPositions.size == 2) "Stereo · original audio" else "Front L/R only · ${report.inputPositions.size}-channel source"
         report.inputPositions.size == 2 -> "Stereo processing"
-        else -> "${report.inputPositions.size} channels ΓåÆ stereo"
+        else -> "${report.inputPositions.size} channels → stereo"
     }
 }
 
@@ -2618,7 +2617,7 @@ private fun AppleAudioComparison(state: MusicState, onProcessing: (Boolean) -> U
                         .then(if (on) Modifier.background(if (ready) scheme.surface else scheme.surface.copy(alpha = .7f)) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(if (side) listOfNotNull("Processed", report?.let(::layoutName)).joinToString(" ┬╖ ") else "Original",
+                    Text(if (side) listOfNotNull("Processed", report?.let(::layoutName)).joinToString(" · ") else "Original",
                         fontFamily = AppleFont, fontSize = 13.sp, lineHeight = 17.sp,
                         fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1,
                         color = if (!ready) scheme.onSurfaceVariant.copy(alpha = .6f) else if (on) scheme.onSurface else scheme.onSurfaceVariant)
@@ -2692,7 +2691,7 @@ private fun PlaybackTimeline(updates: StateFlow<Long>?, fallback: Long, duration
 
 /**
  * The audio format as a short technical badge, taken from the route label the player already
- * shows ("YouTube ┬╖ AAC compressed 48.0 kHz ┬╖ stereo ┬╖ unchanged" gives "AAC ┬╖ 48 kHz").
+ * shows ("YouTube · AAC compressed 48.0 kHz · stereo · unchanged" gives "AAC · 48 kHz").
  * Only what the label states is shown; there is no bitrate in it, so none is shown.
  */
 internal fun audioBadge(route: String): String? {
@@ -2701,7 +2700,7 @@ internal fun audioBadge(route: String): String? {
     val rate = Regex("""(\d+(?:\.\d+)?) kHz""").find(route)?.groupValues?.get(1)?.toFloatOrNull()?.let {
         if (it % 1f == 0f) "${it.toInt()} kHz" else "${"%.1f".format(Locale.ROOT, it)} kHz"
     }
-    return listOfNotNull(codec, rate).joinToString(" ┬╖ ").ifBlank { null }
+    return listOfNotNull(codec, rate).joinToString(" · ").ifBlank { null }
 }
 
 /**
@@ -2731,7 +2730,7 @@ private fun PosterTitle(text: String) {
     }
 }
 
-/** "Artist ┬╖ AAC ┬╖ 48 kHz": the artist, then the format badge taken from the route label. */
+/** "Artist · AAC · 48 kHz": the artist, then the format badge taken from the route label. */
 @Composable
 private fun ArtistLine(artist: String, badge: String?) {
     val scheme = MaterialTheme.colorScheme
@@ -2739,7 +2738,7 @@ private fun ArtistLine(artist: String, badge: String?) {
         if (artist.isNotBlank()) Text(artist, Modifier.weight(1f, fill = false), fontFamily = font, fontSize = 15.sp, lineHeight = 20.sp,
             color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (badge != null) {
-            if (artist.isNotBlank()) Text(" ┬╖ ", fontSize = 15.sp, color = scheme.onSurfaceVariant)
+            if (artist.isNotBlank()) Text(" · ", fontSize = 15.sp, color = scheme.onSurfaceVariant)
             Text(badge, style = MonoSmall, fontSize = 11.sp, lineHeight = 14.sp, color = scheme.onSurfaceVariant, maxLines = 1,
                 modifier = Modifier.border(1.dp, scheme.outline, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)
                     .semantics { contentDescription = "Audio format $badge" })
@@ -3017,7 +3016,7 @@ private fun rememberSmoothPosition(position: Long, duration: Long, animate: Bool
         val limit = if (duration > 0) duration else Long.MAX_VALUE
         val start = withFrameNanos { it }
         // Ten updates a second, not one per frame: the line moves well under a pixel per tick, and
-        // the window can idle between ticks instead of redrawing at 60ΓÇô120 Hz.
+        // the window can idle between ticks instead of redrawing at 60–120 Hz.
         while (true) {
             withFrameNanos { now -> shown.longValue = (base + (now - start) / 1_000_000).coerceAtMost(limit) }
             delay(ClockTickMs)
@@ -3113,7 +3112,7 @@ private fun ProgressLine(position: Long, duration: Long, playing: Boolean, reduc
         if (badge != null) Text(badge, style = MonoSmall, fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
             modifier = Modifier.padding(horizontal = 8.dp).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
                 .padding(horizontal = 6.dp, vertical = 2.dp).semantics { contentDescription = "Audio format $badge" })
-        Text(if (duration > 0) clock(duration) else "ΓÇö:ΓÇö", style = times, color = timeColour)
+        Text(if (duration > 0) clock(duration) else "—:—", style = times, color = timeColour)
     }
 }
 
@@ -3212,11 +3211,11 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
                 }
                 if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.SPOTIFY) Text("Spotify discovery is experimental.", fontSize = 12.sp, color = scheme.onSurfaceVariant)
                 if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) Text("YouTube videos discovery is experimental; playback stays audio-only. Video can be enabled in a later update.", fontSize = 12.sp, color = scheme.onSurfaceVariant)
-                if (state.spotifyAccount.connecting) Text("Connecting SpotifyΓÇª", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                if (state.spotifyAccount.connecting) Text("Connecting Spotify…", fontSize = 12.sp, color = scheme.onSurfaceVariant)
                 if (state.spotifyAccount.connected) {
                     CardDivider()
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Spotify ┬╖ ${state.spotifyAccount.name}", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text("Spotify · ${state.spotifyAccount.name}", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
                         OutlinedButton(onClick = onDisconnectSpotify, shape = ButtonShape) { Text("Disconnect", fontSize = 12.sp) }
@@ -3237,10 +3236,10 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
             val count = state.playbackSources.size
             // A saved server is only a candidate; each song is checked before anything plays from it.
             SettingItem("Playback sources",
-                if (state.appleAccount.connected) "Apple Music signed in${if (state.tidalAccount.connected) " ┬╖ TIDAL" else ""}"
-                else if (state.tidalAccount.connected) "TIDAL signed in${if (count > 0) " ┬╖ $count saved ${if (count == 1) "server" else "servers"}" else ""}"
+                if (state.appleAccount.connected) "Apple Music signed in${if (state.tidalAccount.connected) " · TIDAL" else ""}"
+                else if (state.tidalAccount.connected) "TIDAL signed in${if (count > 0) " · $count saved ${if (count == 1) "server" else "servers"}" else ""}"
                 else if (count == 0) "Sign in to Apple Music, TIDAL or connect a music source"
-                else "$count saved ${if (count == 1) "server" else "servers"} ┬╖ checked per song before it plays",
+                else "$count saved ${if (count == 1) "server" else "servers"} · checked per song before it plays",
                 Glyph.MusicNote, onClick = { showSources = !showSources }, expanded = showSources)
             if (showSources) PlaybackSourcesEditor(state, { showSources = false }, onConnectSource, onRemoveSource,
                 onConnectTidal, onDisconnectTidal, onCancelTidal, onConnectApple, onNativeApple, onDisconnectApple, onCancelApple)
@@ -3258,7 +3257,7 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
                     LookChoice.CLASSIC -> "Square controls, monospace labels and Signal orange."
                     LookChoice.ROOM -> "Dark first, with your speakers lit in the colour of what is playing."
                     LookChoice.SOFT -> "Warm paper and ink with raspberry accents."
-                    LookChoice.HUM -> "Plum-black night, pink-tinted paper, one hot pink accent."
+                    LookChoice.HUM -> "Deep-black night, paper day, one hot red accent."
                 },
                     fontSize = 12.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
                 Spacer(Modifier.height(18.dp))
@@ -3285,7 +3284,7 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
         }
         if (t == 4) {
         SettingsCard {
-            SettingItem("Keep listening history", "Powers the History tab and ΓÇ£Mixed for youΓÇ¥. Stays on this device.", Glyph.History, onClick = { onTrackHistory(!state.trackHistory) }) {
+            SettingItem("Keep listening history", "Powers the History tab and “Mixed for you”. Stays on this device.", Glyph.History, onClick = { onTrackHistory(!state.trackHistory) }) {
                 Switch(checked = state.trackHistory, onCheckedChange = onTrackHistory, modifier = Modifier.semantics { contentDescription = "Keep listening history" })
             }
             CardDivider()
@@ -3304,7 +3303,7 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
         }
         if (t == 5) {
         SettingsCard {
-            SettingItem("Music ${BuildConfig.VERSION_NAME}", "Preview channel ┬╖ GitHub Releases", Icons.Outlined.Refresh)
+            SettingItem("Music ${BuildConfig.VERSION_NAME}", "Preview channel · GitHub Releases", Icons.Outlined.Refresh)
             Column(Modifier.padding(start = 66.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (state.update.message.isNotBlank()) Text(state.update.message, fontSize = 13.sp, lineHeight = 19.sp, color = scheme.onSurfaceVariant)
                 if (state.update.downloading) {
@@ -3319,7 +3318,7 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
                 }
             }
             CardDivider()
-            SettingItem("WhatΓÇÖs new", "Changes in each release", Icons.Outlined.Info, onClick = { showChangelog = true })
+            SettingItem("What’s new", "Changes in each release", Icons.Outlined.Info, onClick = { showChangelog = true })
             CardDivider()
             SettingItem("Open-source licences", "Libraries and fonts used by Music", Icons.Outlined.Info, onClick = { showLicences = true })
             CardDivider()
@@ -3331,7 +3330,7 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
         }
         }
         } }
-        Text("Hum ┬╖ RTensorLabs ┬╖ ${BuildConfig.VERSION_NAME}", fontSize = 12.sp, color = scheme.onSurfaceVariant,
+        Text("Hum · RTensorLabs · ${BuildConfig.VERSION_NAME}", fontSize = 12.sp, color = scheme.onSurfaceVariant,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 28.dp))
     }
     if (showImport) AlertDialog(
@@ -3964,7 +3963,7 @@ private fun ErrorBanner(message: String, onDismiss: () -> Unit, onRetry: () -> U
                 val ink = ButtonDefaults.textButtonColors(contentColor = scheme.onSurface)
                 FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.End) {
                     if (diagnostic.isNotBlank()) TextButton(onClick = {
-                        (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Playback details", "Music ${BuildConfig.VERSION_NAME} ┬╖ $videoId\n$diagnostic"))
+                        (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Playback details", "Music ${BuildConfig.VERSION_NAME} · $videoId\n$diagnostic"))
                     }, shape = ButtonShape, colors = ink) { Text("Copy details", fontSize = 13.sp) }
                     TextButton(onClick = onDismiss, shape = ButtonShape, colors = ink) { Text("Dismiss", fontSize = 13.sp) }
                     TextButton(onClick = onRetry, shape = ButtonShape, colors = ink) { Text("Retry", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }

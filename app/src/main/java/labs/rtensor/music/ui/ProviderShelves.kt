@@ -90,14 +90,14 @@ internal fun LazyListScope.providerShelves(sections: List<FeedSection>, onEntry:
             } else if (songs.size == section.items.size && songs.size >= 3) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val width = minOf(maxWidth, 310.dp)
-                    val rowHeight = 24.5.dp + maxOf(48.dp, (35 * LocalDensity.current.fontScale + 3).dp)
+                    val rowHeight = 24.5.dp + maxOf(48.dp, (54 * LocalDensity.current.fontScale + 3).dp)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         itemsIndexed(songs.chunked(4), key = { i, _ -> i }) { _, group ->
                             Column(Modifier.width(width)) {
                                 repeat(4) { index ->
                                     val track = group.getOrNull(index)
                                     if (track == null) Spacer(Modifier.height(rowHeight))
-                                    else TrackRow(track, false, false, { play(track, listOf(track)) }, null, Modifier.height(rowHeight), singleLine = true)
+                                    else TrackRow(track, false, false, { play(track, listOf(track)) }, null, Modifier.height(rowHeight))
                                 }
                             }
                         }
