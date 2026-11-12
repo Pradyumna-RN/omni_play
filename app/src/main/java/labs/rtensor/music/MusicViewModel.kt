@@ -945,18 +945,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      * music client sends. YouTube's Home is generated from that history; without it, refreshing
      * kept returning the same recommendations no matter what had been played here. Skipped songs
      * and signed-out sessions are left alone, and failures never surface: history sync is a bonus.
+     * Recommendations re-shuffle either way, Spotify's included.
      */
     private fun reportToYouTube(event: PlayEvent) {
-        if (event.skipped || event.track.source != Source.YOUTUBE || !mutable.value.account.connected) return
         viewModelScope.launch {
-            try {
-                if (!youtube.reportPlay(event.track)) return@launch
-                // Give YouTube a moment to apply the play, then reload the feed it personalises.
-                delay(1_500)
-                val engine = mutable.value.recommendationEngine
-                if (engine == RecommendationEngine.YOUTUBE || engine == RecommendationEngine.YOUTUBE_VIDEO) refreshFeed()
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { /* Offline or a refused stat: keep the local history. */ }
+            if (!event.skipped && event.track.source == Source.YOUTUBE && mutable.value.account.connected) {
+                try {
+                    if (youtube.reportPlay(event.track)) {
+                        // Give YouTube a moment to apply the play, then reload the feed it personalises.
+                        delay(1_500)
+                        val engine = mutable.value.recommendationEngine
+                        if (engine == RecommendationEngine.YOUTUBE || engine == RecommendationEngine.YOUTUBE_VIDEO) refreshFeed()
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { /* Offline or a refused stat: keep the local history. */ }
+            }
+            refreshForYou()
         }
     }
 

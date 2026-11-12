@@ -467,8 +467,11 @@ fun MusicApp(
     var root by rememberSaveable { mutableStateOf(startPage.takeIf { it in rootPages } ?: "home") }
     val browserStates = rememberSaveableStateHolder()
     val collectionStates = rememberSaveableStateHolder()
-    // Opening the player must not repartition the shelves when the selected song enters history.
-    val homeRecommendations = remember(state.feed, state.forYou, state.trackHistory) { homeRecommendationGroups(state) }
+    // Re-group when a listen is counted: heard songs drop out of "New to your ears". The
+    // remaining order is preserved, and opening the player alone never repartitions.
+    val homeRecommendations = remember(state.feed, state.forYou, state.trackHistory, state.playEvents) {
+        homeRecommendationGroups(state)
+    }
     val exploreContent = remember(state.explore, state.feed, state.feedContinuations) { exploreShelves(state.explore, state.feed + state.feedContinuations) }
     val homeScroll = rememberLazyListState()
     val exploreScroll = rememberLazyListState()
