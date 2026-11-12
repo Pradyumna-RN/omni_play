@@ -1331,6 +1331,7 @@ private fun YouTubeMusicHome(
                     PageTitle("For your ears")
                     Text("Recommendations", fontSize = 12.sp, maxLines = 1,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = if (look.classic) 6.dp else 0.dp))
+                    Spacer(Modifier.height(4.dp))
                     ProviderFilters(state)
                     LoadingLine(state.feedBusy && !state.feedAppending, state.reducedMotion)
                 }
@@ -1656,7 +1657,7 @@ internal fun whenLabel(at: Long, now: Long, classic: Boolean = true): String {
 @Composable
 private fun LastPlayedRow(track: Track, time: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().signalRule(thickness = 1.dp, color = MaterialTheme.colorScheme.outline).songClickable(track, onClick = onClick)
-        .heightIn(min = 64.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        .heightIn(min = 64.dp).padding(vertical = 0.dp), verticalAlignment = Alignment.CenterVertically) {
         Artwork(track, Modifier.size(52.dp).clip(LocalLook.current.art), size = 52.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -3841,7 +3842,7 @@ internal fun Modifier.pressable(enabled: Boolean = true, onClick: () -> Unit): M
 internal fun TrackRow(track: Track, saved: Boolean, current: Boolean, onPlay: () -> Unit, onSave: (() -> Unit)?, modifier: Modifier = Modifier, target: SongMenuTarget = SongMenuTarget(track), singleLine: Boolean = false) {
     Column(modifier) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = .5.dp)
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 0.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).clip(LocalLook.current.art).songClickable(track, target, onPlay).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Artwork(track, Modifier.size(48.dp).clip(LocalLook.current.art), size = 48.dp)
                 Spacer(Modifier.width(12.dp))
@@ -3913,7 +3914,7 @@ private fun LabelledControl(label: String, image: ImageVector, onClick: () -> Un
 }
 
 /** Hum Home's rhythm: one gap above every section, two dp from title to caption, twelve below it. */
-private val HomeGap = 22.dp
+private val HomeGap = 16.dp
 private val HomeCaptionTop = 2.dp
 private val HomeCaptionBottom = 12.dp
 

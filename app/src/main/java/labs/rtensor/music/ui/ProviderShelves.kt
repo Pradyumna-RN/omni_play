@@ -45,7 +45,7 @@ internal fun ProviderFilters(state: MusicState) {
     // The source opens on Music and the row always begins there: when the selected tab changes,
     // bring the row back to its start so Music is visible without scrolling right.
     LaunchedEffect(videoSource, state.homeFilter) { if (videoSource) row.scrollToItem(0) }
-    LazyRow(Modifier.fillMaxWidth().padding(top = 4.dp), state = row, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(Modifier.fillMaxWidth().padding(top = 0.dp), state = row, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (videoSource) {
             // Keep the Music tab (our YouTube Music-style view) and present the rest like YouTube Home:
             // "All" is the unfiltered feed, followed by YouTube's own category chips.
