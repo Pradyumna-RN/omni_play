@@ -48,7 +48,7 @@ class MusicPlaybackService : MediaLibraryService() {
     private var preloadJob: Job? = null
     private var preloadKey: String? = null
     private val paths = PlaybackPaths()
-    private data class CachedAudio(val audio: ResolvedAudio, val createdAt: Long)
+    private data class CachedAudio(val audio: ResolvedAudio, val createdAt: Long, val mode: Int)
     private val resolvedStreams = java.util.Collections.synchronizedMap(
         object : LinkedHashMap<String, CachedAudio>(32, .75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedAudio>) = size > 32
@@ -70,13 +70,17 @@ class MusicPlaybackService : MediaLibraryService() {
                 // Media3 calls this on its loading thread, never the UI/audio-render thread.
                 // Resolve only the item about to play, so a long queue cannot expire in advance.
                 val cacheKey = spec.key ?: catalogueUrl
-                val required = paths.format(cacheKey).takeIf { spec.position > 0 }
+                // -1 closes the video route; otherwise the requested height is part of what was resolved.
+                val wantsVideo = videoEnabled()
+                val mode = if (wantsVideo) videoLibrary.videoQuality else -1
+                // A video item is re-resolved when its quality changes, so a seek never reuses another picture.
+                val required = paths.format(cacheKey).takeIf { spec.position > 0 && !wantsVideo }
                 val now = android.os.SystemClock.elapsedRealtime()
-                val cached = resolvedStreams[cacheKey]?.takeIf { (required == null || (it.audio.formatId == required.formatId && it.audio.mimeType == required.mimeType && it.audio.contentLength == required.contentLength)) && it.audio.playbackPath !in paths.rejected(cacheKey) && now - it.createdAt < 600_000 && (Uri.parse(it.audio.url).getQueryParameter("expire")?.toLongOrNull()?.let { expiry -> expiry * 1000 - System.currentTimeMillis() > 60_000 } ?: true) }
+                val cached = resolvedStreams[cacheKey]?.takeIf { it.mode == mode && (required == null || (it.audio.formatId == required.formatId && it.audio.mimeType == required.mimeType && it.audio.contentLength == required.contentLength)) && it.audio.playbackPath !in paths.rejected(cacheKey) && now - it.createdAt < 600_000 && (Uri.parse(it.audio.url).getQueryParameter("expire")?.toLongOrNull()?.let { expiry -> expiry * 1000 - System.currentTimeMillis() > 60_000 } ?: true) }
                 val audio = cached?.audio ?: try {
-                    runBlocking { (if (videoEnabled()) youtube.resolveVideo(Track(catalogueUrl, "", "", catalogueUrl), rejectedPaths = paths.rejected(cacheKey), requiredFormat = required)
+                    runBlocking { (if (wantsVideo) youtube.resolveVideo(Track(catalogueUrl, "", "", catalogueUrl), rejectedPaths = paths.rejected(cacheKey), requiredFormat = required, maxHeight = videoLibrary.videoQuality)
                             else youtube.resolve(Track(catalogueUrl, "", "", catalogueUrl), rejectedPaths = paths.rejected(cacheKey), requiredFormat = required)) }.also {
-                        resolvedStreams[cacheKey] = CachedAudio(it, now)
+                        resolvedStreams[cacheKey] = CachedAudio(it, now, mode)
                     }
                 } catch (e: Exception) { throw IOException("YouTube playback resolution failed", e) }
                 if (required != null && (audio.formatId != required.formatId || audio.mimeType != required.mimeType || audio.contentLength != required.contentLength))
@@ -217,7 +221,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         }
                         val playbackUrl = url ?: spotifyMatches.resolve(checkNotNull(catalogueTrack)).url
                         val audio = youtube.resolve(Track(playbackUrl, "", "", playbackUrl), background = true)
-                        if (audio.playbackPath !in paths.rejected(key)) resolvedStreams[key] = CachedAudio(audio, android.os.SystemClock.elapsedRealtime())
+                        if (audio.playbackPath !in paths.rejected(key)) resolvedStreams[key] = CachedAudio(audio, android.os.SystemClock.elapsedRealtime(), -1)
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Resolve normally on selection. */ }
                 }
             }

@@ -1,6 +1,7 @@
 package labs.rtensor.music.ui
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
@@ -451,6 +452,7 @@ fun MusicApp(
     onDeveloperOptions: (Boolean) -> Unit = {},
     player: Player? = null,
     onVideoPlayback: (Boolean) -> Unit = {},
+    onVideoQuality: (Int) -> Unit = {},
     onRecommendationEngine: (labs.rtensor.music.recommendations.RecommendationEngine) -> Unit = {},
     onSmartDownloads: (Boolean) -> Unit = {},
     onSmartDownloadsRange: (Int) -> Unit = {},
@@ -654,7 +656,7 @@ fun MusicApp(
                                     onLyrics = { track -> onLyrics(track) }, onTranslateLyrics = { id, text -> onTranslateLyrics(id, text) }, onSyncedLyrics = { track -> onSyncedLyrics(track) })
                             }
                             "library" -> LibraryScreen(state, ::play, onSave, ::focusSearch, onRemovePlay, onSmartDownloads, onSmartDownloadsRange)
-                            "now" -> NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering, ::goBack, cover, onLyrics = onLyrics, player = player, onVideoPlayback = onVideoPlayback)
+                            "now" -> NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering, ::goBack, cover, onLyrics = onLyrics, player = player, onVideoPlayback = onVideoPlayback, onVideoQuality = onVideoQuality)
                             "provider-feed", "feed-section" -> {
                                 val exploreSection = target == "feed-section" && expandedFromExplore
                                 val sections = when { expandedFromCollection && target == "feed-section" -> state.collectionSections
@@ -2261,7 +2263,8 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     onSave: (Track) -> Unit, onSkipTo: (Int) -> Unit, onProcessing: (Boolean) -> Unit, playbackPosition: StateFlow<Long>?, onRetryRadio: () -> Unit,
     audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>?, metering: MeteringClaims,
     onMinimize: () -> Unit, cover: CoverColours?,
-    onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics? = { null }, player: Player? = null, onVideoPlayback: (Boolean) -> Unit = {}) {
+    onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics? = { null }, player: Player? = null, onVideoPlayback: (Boolean) -> Unit = {},
+    onVideoQuality: (Int) -> Unit = {}) {
     val track = state.loadingTrack ?: state.current
     if (track == null) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { Text("Choose a recording to start listening.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -2451,9 +2454,12 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
         // Full screen is its own window so the picture covers the whole display, system bars included.
         if (videoFullScreen && state.videoPlayback && player != null && state.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO) {
             FullScreenVideo(player,
+                            host = LocalContext.current as? Activity,
+                            title = track.title,
+                            playing = playing, position = position, duration = duration,
+                            quality = state.videoQuality, onQuality = onVideoQuality, onSeek = onSeek,
                             onExitFullScreen = { videoFullScreen = false },
-                            onToggle = onToggle, onNext = onNext, onPrevious = onPrevious,
-                            playing = playing)
+                            onToggle = onToggle, onNext = onNext, onPrevious = onPrevious)
         }
     }
     }
@@ -2510,12 +2516,12 @@ private fun VideoSurface(player: Player, onToggleFullScreen: () -> Unit, onToggl
     }
 }
 
-/** Full-screen video the way YouTube shows it: the picture alone on black with the system bars
- *  hidden, a tap for the controls, controls that fade away by themselves, a swipe down or the
- *  back button to leave full screen. */
+/** Full-screen video in YouTube's landscape player: the picture on black with a scrubber,
+ *  transport, a quality menu and controls that fade out of the way. Back or a swipe down exits. */
 @Composable
-private fun FullScreenVideo(player: Player, onExitFullScreen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
-    playing: Boolean) {
+private fun FullScreenVideo(player: Player, host: Activity?, title: String, playing: Boolean,
+    position: Long, duration: Long, quality: Int, onQuality: (Int) -> Unit, onSeek: (Long) -> Unit,
+    onExitFullScreen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit) {
     Dialog(onDismissRequest = onExitFullScreen, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window
@@ -2531,10 +2537,18 @@ private fun FullScreenVideo(player: Player, onExitFullScreen: () -> Unit, onTogg
                 if (dialogWindow != null) WindowCompat.getInsetsController(dialogWindow, view).show(WindowInsetsCompat.Type.systemBars())
             }
         }
+        // The player turns the phone to landscape like YouTube does, and hands it back on exit.
+        DisposableEffect(host) {
+            host?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            onDispose { host?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        }
         var controls by remember { mutableStateOf(true) }
-        LaunchedEffect(controls, playing) {
-            if (controls) {
-                delay(3_500)
+        var menu by remember { mutableStateOf(false) }
+        var scrub by remember { mutableStateOf<Float?>(null) }
+        val accent = LocalAccent.current
+        LaunchedEffect(controls, playing, menu, scrub) {
+            if (controls && !menu && scrub == null) {
+                delay(4_000)
                 controls = false
             }
         }
@@ -2568,29 +2582,83 @@ private fun FullScreenVideo(player: Player, onExitFullScreen: () -> Unit, onTogg
                             change.consume()
                         }
                     }
-                    if (!dragged) controls = !controls
-                    else if (total > 90.dp.toPx()) onExitFullScreen()
-                    else if (total < -40.dp.toPx()) controls = true
+                    when {
+                        !dragged -> { controls = !controls; menu = false }
+                        total > 90.dp.toPx() -> onExitFullScreen()
+                        total < -40.dp.toPx() -> controls = true
+                    }
                 }
             })
             AnimatedVisibility(visible = controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize()) {
-                    IconButton(onClick = onExitFullScreen,
-                        modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp).size(48.dp)
-                            .clip(CircleShape).background(Color.Black.copy(alpha = .45f))
-                            .semantics { contentDescription = "Exit full screen" }) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(26.dp), tint = Color.White)
+                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(96.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent))))
+                    Row(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 6.dp, top = 4.dp, end = 16.dp)
+                        .fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onExitFullScreen,
+                            modifier = Modifier.size(48.dp).semantics { contentDescription = "Exit full screen" }) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(26.dp), tint = Color.White)
+                        }
+                        Text(title, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(start = 4.dp))
                     }
-                    Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 30.dp),
-                        horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onPrevious, modifier = Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = .5f)).semantics { contentDescription = "Previous" }) {
-                            Icon(Glyph.Previous, null, Modifier.size(30.dp), tint = Color.White)
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .8f)))))
+                    Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().fillMaxWidth()
+                        .padding(start = 18.dp, end = 12.dp, bottom = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val shown = scrub?.let { (it * duration).toLong() } ?: position
+                            Text(clock(shown), color = Color.White, fontSize = 12.sp)
+                            Slider(
+                                value = if (duration > 0) (scrub ?: (position.toFloat() / duration)).coerceIn(0f, 1f) else 0f,
+                                onValueChange = { scrub = it },
+                                onValueChangeFinished = {
+                                    scrub?.let { onSeek((it * duration).toLong()) }
+                                    scrub = null
+                                },
+                                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = accent.accent,
+                                    inactiveTrackColor = Color.White.copy(alpha = .35f)),
+                                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                            )
+                            Text(clock(duration), color = Color.White.copy(alpha = .85f), fontSize = 12.sp)
                         }
-                        IconButton(onClick = onToggle, modifier = Modifier.size(84.dp).clip(CircleShape).background(LocalAccent.current.accent).semantics { contentDescription = if (playing) "Pause" else "Play" }) {
-                            Icon(if (playing) Glyph.Pause else Icons.Outlined.PlayArrow, null, Modifier.size(40.dp), tint = LocalAccent.current.onAccent)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onPrevious, modifier = Modifier.size(52.dp).semantics { contentDescription = "Previous" }) {
+                                Icon(Glyph.Previous, null, Modifier.size(30.dp), tint = Color.White)
+                            }
+                            IconButton(onClick = onToggle, modifier = Modifier.size(64.dp).semantics { contentDescription = if (playing) "Pause" else "Play" }) {
+                                Icon(if (playing) Glyph.Pause else Icons.Outlined.PlayArrow, null, Modifier.size(40.dp), tint = Color.White)
+                            }
+                            IconButton(onClick = onNext, modifier = Modifier.size(52.dp).semantics { contentDescription = "Next" }) {
+                                Icon(Glyph.Next, null, Modifier.size(30.dp), tint = Color.White)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { menu = !menu },
+                                modifier = Modifier.semantics { contentDescription = "Video quality" }) {
+                                Icon(Icons.Outlined.Settings, null, Modifier.size(22.dp), tint = Color.White)
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (quality <= 0) "Auto" else "${quality}p", color = Color.White, fontSize = 12.sp)
+                            }
+                            IconButton(onClick = onExitFullScreen, modifier = Modifier.size(52.dp).semantics { contentDescription = "Exit full screen" }) {
+                                Icon(Glyph.FullscreenExit, null, Modifier.size(26.dp), tint = Color.White)
+                            }
                         }
-                        IconButton(onClick = onNext, modifier = Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = .5f)).semantics { contentDescription = "Next" }) {
-                            Icon(Glyph.Next, null, Modifier.size(30.dp), tint = Color.White)
+                    }
+                }
+            }
+            if (menu) {
+                Surface(color = Color(0xFF212121), shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 78.dp).width(210.dp)) {
+                    Column(Modifier.padding(vertical = 8.dp)) {
+                        Text("Quality", color = Color.White.copy(alpha = .7f), fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                        listOf(0 to "Auto", 720 to "720p", 480 to "480p", 360 to "360p", 240 to "240p", 144 to "144p").forEach { (height, label) ->
+                            Row(Modifier.fillMaxWidth().clickable {
+                                onQuality(height); menu = false
+                            }.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                if (quality == height) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = Color.White)
+                            }
                         }
                     }
                 }

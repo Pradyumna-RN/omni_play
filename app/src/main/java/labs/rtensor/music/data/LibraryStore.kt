@@ -89,6 +89,10 @@ class LibraryStore(context: Context) {
     var videoPlayback: Boolean
         get() = prefs.getBoolean("video_playback", true)
         set(value) { prefs.edit().putBoolean("video_playback", value).apply() }
+    /** Picture height ceiling for video playback; 0 asks YouTube for the best available. */
+    var videoQuality: Int
+        get() = prefs.getInt("video_quality", 0)
+        set(value) { prefs.edit().putInt("video_quality", value.coerceAtLeast(0)).apply() }
 
     companion object {
         /** The phone's latest Home recommendations, so the car can show them without the UI. */

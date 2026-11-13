@@ -234,7 +234,7 @@ function mediaHeaders(api, client) {
   if (client === 'VISIONOS_MUSIC') return { 'User-Agent': VISION_MUSIC.userAgent };
   return { 'User-Agent': api.session.context.client.userAgent, 'Origin': 'https://www.youtube.com', 'Referer': 'https://www.youtube.com/' };
 }
-async function streamFromInfo(api, id, client, info, tokens, requiredFormat, video) {
+async function streamFromInfo(api, id, client, info, tokens, requiredFormat, video, maxHeight = 0) {
   if (info.playability_status?.status !== 'OK') throw playerFailure(client, info);
   if (info.basic_info?.is_live) throw failure('LIVE_UNSUPPORTED', 'Live recordings are not supported in this build.', `${client}: live stream`);
   // A video picture comes with its sound from YouTube's progressive (muxed) formats;
@@ -242,11 +242,15 @@ async function streamFromInfo(api, id, client, info, tokens, requiredFormat, vid
   // muxed pair in either list, so video looks at both.
   const progressive = info.streaming_data?.formats || [];
   const adaptive = info.streaming_data?.adaptive_formats || [];
-  const formats = (video ? [...progressive, ...adaptive] : adaptive).filter(f => (video ? f.has_audio && f.has_video : f.has_audio && !f.has_video) && !f.is_drm && !f.drm_families?.length && !f.is_live && (f.url || f.signature_cipher || f.cipher));
-  if (!formats.length) {
+  const found = (video ? [...progressive, ...adaptive] : adaptive).filter(f => (video ? f.has_audio && f.has_video : f.has_audio && !f.has_video) && !f.is_drm && !f.drm_families?.length && !f.is_live && (f.url || f.signature_cipher || f.cipher));
+  if (!found.length) {
     const sabr = !!info.streaming_data?.server_abr_streaming_url;
-    throw failure(sabr && !video ? 'SABR_UNSUPPORTED' : video ? 'NO_VIDEO' : 'NO_AUDIO', video ? 'YouTube did not provide a video stream for this recording.' : sabr ? 'YouTube returned SABR-only audio. This build cannot play that transport yet.' : 'YouTube did not provide an audio stream for this recording.', `${client}: ${!formats.length ? (video ? 'NO_VIDEO_FORMATS' : sabr ? 'SABR_ONLY' : 'NO_AUDIO_FORMATS') : ''}`);
+    throw failure(sabr && !video ? 'SABR_UNSUPPORTED' : video ? 'NO_VIDEO' : 'NO_AUDIO', video ? 'YouTube did not provide a video stream for this recording.' : sabr ? 'YouTube returned SABR-only audio. This build cannot play that transport yet.' : 'YouTube did not provide an audio stream for this recording.', `${client}: ${!found.length ? (video ? 'NO_VIDEO_FORMATS' : sabr ? 'SABR_ONLY' : 'NO_AUDIO_FORMATS') : ''}`);
   }
+  // A requested quality caps the picture at or below that height; when YouTube has
+  // nothing that small the best available format still plays instead of failing.
+  const capped = video && maxHeight > 0 ? found.filter(f => (f.height || 0) > 0 && f.height <= maxHeight) : [];
+  const formats = capped.length ? capped : found;
   const compatible = requiredFormat ? formats.filter(f => Number(f.itag) === requiredFormat.formatId) : formats;
   if (!compatible.length) throw failure('FORMAT_UNAVAILABLE', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio format`);
   let lastError;
@@ -388,7 +392,7 @@ function guestTube(api, profile) {
   return guestPromises.get(profile);
 }
 const restrictedReason = /private|copyright|not available in your country|age.restrict|premium members|members.only/i;
-async function resolve(api, id, forceProof = false, rejectedPaths = [], requiredFormat = null, video = false) {
+async function resolve(api, id, forceProof = false, rejectedPaths = [], requiredFormat = null, video = false, maxHeight = 0) {
   if (!/^[A-Za-z0-9_-]{11}$/.test(id)) throw failure('LINK', 'Choose a valid YouTube recording.');
   const rejected = new Set(rejectedPaths);
   if (preferredPath && rejected.has(pathId(preferredPath.client, preferredPath.verified))) preferredPath = null;
@@ -404,14 +408,14 @@ async function resolve(api, id, forceProof = false, rejectedPaths = [], required
       if (client === 'VISIONOS') await visionVisitorData(api);
       if (api.session.player) guest.session.player = api.session.player;
       const info = await guest.getBasicInfo(id, { client: guestClientType(client) });
-      const stream = await streamFromInfo(guest, id, client, info, undefined, requiredFormat, video);
+      const stream = await streamFromInfo(guest, id, client, info, undefined, requiredFormat, video, maxHeight);
       return { ...stream, playbackPath: pathId(client, false) };
     }
     await ensurePlayer(api).catch(() => {});
     if (client === 'WEB') await prepareWebPlayback(api);
     tokens = verified ? await playbackProof(api, id, client) : undefined;
     const info = await api.getBasicInfo(id, { client, ...(tokens ? { po_token: tokens.playerToken } : {}) });
-    const stream = await streamFromInfo(api, id, client, info, tokens, requiredFormat, video);
+    const stream = await streamFromInfo(api, id, client, info, tokens, requiredFormat, video, maxHeight);
     return { ...stream, playbackPath: pathId(client, verified) };
   };
   const tryAll = async paths => {
@@ -465,8 +469,8 @@ function emitMetadata(id, info) {
   return metadata;
 }
 
-async function resolveVideo(api, id, forceProof = false, rejectedPaths = []) {
-  return resolve(api, id, forceProof, rejectedPaths, null, true);
+async function resolveVideo(api, id, forceProof = false, rejectedPaths = [], maxHeight = 0) {
+  return resolve(api, id, forceProof, rejectedPaths, null, true, maxHeight);
 }
 const resolving = new Map();
 function sharedResolve(api, id, forceProof, rejectedPaths, requiredFormat) {
@@ -515,8 +519,9 @@ globalThis.musicCall = async (id, method, args) => {
       }
       case 'resolveVideo': {
         const rejected = Array.isArray(args.rejectedPaths) ? [...new Set(args.rejectedPaths.filter(p => PLAYBACK_PATHS.includes(p)))].sort() : [];
-        const key = JSON.stringify(['v', args.videoId, !!args.forceProof, rejected]);
-        if (!resolving.has(key)) resolving.set(key, resolveVideo(api, args.videoId, !!args.forceProof, rejected).finally(() => resolving.delete(key)));
+        const maxHeight = Number(args.maxHeight) > 0 ? Number(args.maxHeight) : 0;
+        const key = JSON.stringify(['v', args.videoId, !!args.forceProof, rejected, maxHeight]);
+        if (!resolving.has(key)) resolving.set(key, resolveVideo(api, args.videoId, !!args.forceProof, rejected, maxHeight).finally(() => resolving.delete(key)));
         result = await resolving.get(key); break;
       }
       case 'confirm-playback': {

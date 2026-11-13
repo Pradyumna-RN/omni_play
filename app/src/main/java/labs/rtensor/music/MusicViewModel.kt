@@ -165,6 +165,8 @@ data class MusicState(
     val smartDownloadsMessage: String? = null,
     /** Prefer the video surface for YouTube-source playback; false keeps the thumbnail and audio-only resolution. */
     val videoPlayback: Boolean = true,
+    /** Height ceiling requested from YouTube for the video picture; 0 is Auto. */
+    val videoQuality: Int = 0,
 ) { val downloadedKeys: Set<String> get() = downloads.mapTo(HashSet()) { it.track.libraryKey() }
     val playlistBusy: Boolean get() = playlistLoading || playlistMutating }
 
@@ -207,6 +209,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         smartDownloads = library.smartDownloads,
         smartDownloadsMax = library.smartDownloadsMax,
         videoPlayback = library.videoPlayback,
+        videoQuality = library.videoQuality,
         mastersSummary = if (masters.accessLost) MASTERS_ACCESS_LOST else summary(masters.entries, masters.folder != null),
         playbackSources = sources.settings.connections.value.map { it.summary() },
     ))
@@ -1154,6 +1157,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun videoPlayback(enabled: Boolean) {
         library.videoPlayback = enabled
         mutable.update { it.copy(videoPlayback = enabled) }
+        reprepareVideo()
+    }
+    /** Auto (0) or a height ceiling; the item restarts at the same second with the new picture. */
+    fun videoQuality(height: Int) {
+        val value = height.coerceAtLeast(0)
+        if (library.videoQuality == value) return
+        library.videoQuality = value
+        mutable.update { it.copy(videoQuality = value) }
+        reprepareVideo()
+    }
+    private fun reprepareVideo() {
         withController { c ->
             val item = c.currentMediaItem ?: return@withController
             val index = c.currentMediaItemIndex

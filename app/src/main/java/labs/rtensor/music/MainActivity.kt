@@ -158,6 +158,7 @@ class MainActivity : ComponentActivity() {
                 onInstallUpdate = { state.update.apkPath?.let(::requestInstall) },
                 onAutoplay = model::autoplay, onTrackHistory = model::trackHistory,
     onVideoPlayback = model::videoPlayback,
+                onVideoQuality = model::videoQuality,
                 onRetryRadio = model::retryRadio, onLyrics = model::lyrics,
                 onProcessing = model::processing,
                 playbackPosition = model.playbackPosition,
