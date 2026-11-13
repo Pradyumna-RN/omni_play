@@ -2343,6 +2343,14 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                                 CoverDeck(track, queueIndex, state.queue.getOrNull(queueIndex - 1), state.queue.getOrNull(queueIndex + 1), reduced,
                                     canPrevious = canSkip, canNext = canSkip && hasNext, onPrevious = onPrevious, onNext = onNext, onMinimize = onMinimize,
                                     lift = lift, screenHeight = screenHeight)
+                                // The videos source: a video-return button that turns video back on.
+                                if (player != null && state.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO) {
+                                    IconButton(onClick = { onVideoPlayback(true) },
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(44.dp).clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = .55f)).semantics { contentDescription = "Video playback" }) {
+                                        Icon(Glyph.Video, null, Modifier.size(22.dp), tint = Color.White)
+                                    }
+                                }
                             }
                         }
                     }
