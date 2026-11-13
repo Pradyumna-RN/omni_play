@@ -2755,7 +2755,7 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                     Column(Modifier.padding(vertical = 8.dp)) {
                         Text("Quality", color = Color.White.copy(alpha = .65f), fontSize = 12.sp,
                             letterSpacing = .2.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-                        listOf(0 to "Auto", 720 to "720p", 480 to "480p", 360 to "360p", 240 to "240p", 144 to "144p").forEach { (height, label) ->
+                        listOf(0 to "Auto", 1080 to "1080p", 720 to "720p", 480 to "480p", 360 to "360p", 240 to "240p", 144 to "144p").forEach { (height, label) ->
                             Row(Modifier.fillMaxWidth().clickable {
                                 onQuality(height); menu = false
                             }.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {

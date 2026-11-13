@@ -68,15 +68,7 @@ class YouTubeSource(context: Context) {
         val canonical = YouTubeLink.normalize(track.url)?.takeIf { it.contains("/watch?v=") } ?: throw SourceException("LINK", "Choose a valid YouTube recording.")
         val format = requiredFormat?.let { JSONObject().put("formatId", it.formatId).put("mimeType", it.mimeType).put("contentLength", it.contentLength) }
         val json = runtime.call("resolve", JSONObject().put("videoId", canonical.substringAfter("?v=")).put("forceProof", forceProof).put("background", background).put("rejectedPaths", org.json.JSONArray(rejectedPaths)).put("requiredFormat", format))
-        val headers = json.optJSONObject("headers") ?: JSONObject()
-        return ResolvedAudio(
-            json.getString("url"),
-            json.optString("mimeType").takeIf { it.isNotBlank() && it != "null" },
-            headers.keys().asSequence().associateWith { headers.getString(it) },
-            json.optLong("contentLength", 0),
-            json.optString("playbackPath"),
-            json.optInt("formatId"),
-        )
+        return stream(json)
     }
 
     /** The muxed video stream for the recording, resolved on the same ladder the audio path uses. */
@@ -87,6 +79,22 @@ class YouTubeSource(context: Context) {
             ?: throw SourceException("LINK", "Choose a valid YouTube recording.")
         val format = requiredFormat?.let { JSONObject().put("formatId", it.formatId).put("mimeType", it.mimeType).put("contentLength", it.contentLength) }
         val json = runtime.call("resolveVideo", JSONObject().put("videoId", canonical.substringAfter("?v=")).put("forceProof", forceProof).put("background", background).put("rejectedPaths", org.json.JSONArray(rejectedPaths)).put("requiredFormat", format).put("maxHeight", maxHeight))
+        return stream(json)
+    }
+
+    /** One HD picture: a video-only adaptive stream and the audio-only stream it is merged with. */
+    data class VideoPair(val video: ResolvedAudio, val audio: ResolvedAudio, val playbackPath: String)
+
+    suspend fun resolveVideoPair(track: Track, forceProof: Boolean = false, rejectedPaths: Collection<String> = emptyList(),
+        maxHeight: Int = 0): VideoPair {
+        val canonical = YouTubeLink.normalize(track.url)?.takeIf { it.contains("/watch?v=") }
+            ?: throw SourceException("LINK", "Choose a valid YouTube recording.")
+        val json = runtime.call("resolvePair", JSONObject().put("videoId", canonical.substringAfter("?v=")).put("forceProof", forceProof)
+            .put("rejectedPaths", org.json.JSONArray(rejectedPaths)).put("maxHeight", maxHeight))
+        return VideoPair(stream(json.getJSONObject("video")), stream(json.getJSONObject("audio")), json.optString("playbackPath"))
+    }
+
+    private fun stream(json: JSONObject): ResolvedAudio {
         val headers = json.optJSONObject("headers") ?: JSONObject()
         return ResolvedAudio(
             json.getString("url"),

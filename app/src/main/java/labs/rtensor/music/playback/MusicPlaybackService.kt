@@ -23,6 +23,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
@@ -110,6 +111,22 @@ class MusicPlaybackService : MediaLibraryService() {
         val cachedData = CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(data)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         val sources = PlaybackSources.get(this)
+        // Above 720p YouTube serves split streams, so an HD picture is a video-only source
+        // merged with an audio-only one. Each half gets its own resolver: the URL, headers and
+        // byte length are already known, so nothing is looked up again per range request.
+        fun hdData(stream: ResolvedAudio): DataSource.Factory {
+            val resolver = ResolvingDataSource.Factory(
+                DefaultDataSource.Factory(this, DataSource.Factory { GoogleVideoDataSource(http.createDataSource()) })
+            ) { spec -> spec.withUri(Uri.parse(stream.url)).withAdditionalHeaders(stream.headers)
+                .buildUpon().setCustomData(stream).build() }
+            return DataSource.Factory { PlaybackDataSource(resolver.createDataSource()) { _, _ -> } }
+        }
+        fun hdSource(item: MediaItem, stream: ResolvedAudio, id: String): MediaSource =
+            DefaultMediaSourceFactory(hdData(stream)).createMediaSource(item.buildUpon()
+                .setMediaId(id).setUri(stream.url).setMimeType(stream.mimeType).setCustomCacheKey(null).build())
+        val mergeHd: (MediaItem, ResolvedAudio, ResolvedAudio) -> MediaSource = { item, video, audio ->
+            MergingMediaSource(hdSource(item, video, item.mediaId + ":hdv"), hdSource(item, audio, item.mediaId + ":hda"))
+        }
         // Account-server authorization is never attached to a returned CDN URL.
         // Adaptive segments use their own URLs, without an item-wide cache key.
         val remoteData = DefaultDataSource.Factory(this, PlaybackDataSource.httpFactory().setConnectTimeoutMs(8_000).setReadTimeoutMs(10_000))
@@ -133,7 +150,11 @@ class MusicPlaybackService : MediaLibraryService() {
         val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(ProviderMediaSourceFactory(DefaultMediaSourceFactory(cachedData), remoteFactory, sources,
                 offline = labs.rtensor.music.data.Downloads.get(this)::offlineUri, local = DefaultMediaSourceFactory(this),
-                resolveCatalogue = spotifyMatches::resolve))
+                resolveCatalogue = spotifyMatches::resolve,
+                // Auto and 1080p both take the HD pair, capped at 1080; smaller choices stay muxed.
+                hd = { videoEnabled() && videoLibrary.videoQuality.let { it == 0 || it >= 1080 } },
+                maxHd = { if (videoLibrary.videoQuality > 0) videoLibrary.videoQuality else 1080 },
+                resolveHd = { t, height -> youtube.resolveVideoPair(t, maxHeight = height) }, mergeHd = mergeHd))
             // A deeper forward buffer (as in open-source YouTube Music players) rides out
             // slow media-server ranges; 50 s of audio is well under 1 MB.
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 50_000, 750, 2_000)
