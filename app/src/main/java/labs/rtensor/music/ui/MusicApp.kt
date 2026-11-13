@@ -2,6 +2,9 @@ package labs.rtensor.music.ui
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import kotlinx.coroutines.withTimeoutOrNull
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
@@ -541,6 +544,20 @@ fun MusicApp(
     metering.sink = onMetering
     // The player takes a deep tone from the cover; every other page stays paper/ink.
     val tones = remember(cover) { cover?.let { playerTones(it.deep) } }?.takeIf { page == "now" }
+    // The player is a full-window sheet. It slides over the destination, which is already
+    // composed underneath, so header and dock never snap; one offset shared with NowScreen
+    // carries the downward drag continuously into the exit.
+    val playerLift = remember { mutableFloatStateOf(0f) }
+    val playerTones = remember(cover) { cover?.let { playerTones(it.deep) } }
+    val playerHandoff = remember { Animatable(0f) }
+    var playerReturning by remember { mutableStateOf(false) }
+    LaunchedEffect(page) { if (page == "now") playerLift.floatValue = 0f }
+    LaunchedEffect(playerReturning) {
+        if (!playerReturning) return@LaunchedEffect
+        playerHandoff.snapTo(1f)
+        playerReturning = false
+        playerHandoff.animateTo(0f, tween(if (reduced) 0 else 220, easing = EmphasizedDecelerate))
+    }
     CompositionLocalProvider(LocalReducedMotion provides reduced, LocalPlayerTones provides tones,
         LocalHomeFilterSelect provides onHomeFilter, LocalPlaySongs provides ::play,
         LocalLyricsTranslate provides { id, text -> onTranslateLyrics(id, text) },
@@ -559,9 +576,11 @@ fun MusicApp(
             coverAccent = cover?.accent, darkStatusBar = tones != null, look = state.look) {
     SongActionsHost(state, songActions, onSave, onPlay = { play(it, listOf(it)) },
         onArtist = { onQuery(it); onSearch(); page = root }) {
+            Box(Modifier.fillMaxSize()) {
             Scaffold(
                 topBar = {
-                    OnPlayerTones(Modifier.background(tones?.top ?: Color.Transparent)) {
+                    OnPlayerTones(Modifier.background(tones?.top ?: Color.Transparent)
+                        .then(if (page == "now") Modifier.clearAndSetSemantics { } else Modifier)) {
                         AppHeader(page, searchOpen, onHome = { navigate("home") }, onCloseSearch = { searchOpen = false; if (state.query.isNotEmpty()) onQuery(""); keyboard?.hide() }, onSettings = { navigate("settings") }, onBack = ::goBack,
                             videoHome = state.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO && page == "home" &&
                                 state.homeFilter?.equals("music", ignoreCase = true) != true,
@@ -576,7 +595,8 @@ fun MusicApp(
                     if (page in rootPages + listOf("collection", "provider-feed", "feed-section")) {
                         // The dock is always dark, in light and dark themes alike.
                         val hum = LocalLook.current.hum
-                        Column(Modifier.background(if (hum) MaterialTheme.colorScheme.background else LocalLook.current.stage).navigationBarsPadding()) {
+                        Column(Modifier.background(if (hum) MaterialTheme.colorScheme.background else LocalLook.current.stage).navigationBarsPadding()
+                            .then(if (page == "now") Modifier.clearAndSetSemantics { } else Modifier)) {
                             if (LocalLook.current.soft) HorizontalDivider(thickness = .5.dp, color = MaterialTheme.colorScheme.outline)
                             AnimatedVisibility(
                                 visible = state.current != null,
@@ -596,7 +616,8 @@ fun MusicApp(
                                 }
                             }
                         }
-                    } else Spacer(Modifier.navigationBarsPadding())
+                    } else Spacer(Modifier.navigationBarsPadding()
+                        .then(if (page == "now") Modifier.clearAndSetSemantics { } else Modifier))
                 },
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 containerColor = tones?.bottom ?: MaterialTheme.colorScheme.background,
@@ -637,12 +658,18 @@ fun MusicApp(
                             onInstall = onInstallUpdate, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
                     }
                     AnimatedContent(
-                        targetState = if (showResults) "search" else page,
+                        targetState = when {
+                            showResults -> "search"
+                            page == "now" -> back
+                            else -> page
+                        },
                         transitionSpec = {
                             if (reduced) (EnterTransition.None togetherWith ExitTransition.None).using(null)
                             else screenTransition(initialState, targetState)
                         },
-                        label = "screen", modifier = Modifier.weight(1f),
+                        label = "screen", modifier = Modifier.weight(1f).then(if (page == "now")
+                            Modifier.clearAndSetSemantics { } // the full-window sheet covers it
+                        else Modifier),
                     ) { target ->
                         RetainedBrowserScreen(browserStates, target) {
                         when (target) {
@@ -656,7 +683,6 @@ fun MusicApp(
                                     onLyrics = { track -> onLyrics(track) }, onTranslateLyrics = { id, text -> onTranslateLyrics(id, text) }, onSyncedLyrics = { track -> onSyncedLyrics(track) })
                             }
                             "library" -> LibraryScreen(state, ::play, onSave, ::focusSearch, onRemovePlay, onSmartDownloads, onSmartDownloadsRange)
-                            "now" -> NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering, ::goBack, cover, onLyrics = onLyrics, player = player, onVideoPlayback = onVideoPlayback, onVideoQuality = onVideoQuality)
                             "provider-feed", "feed-section" -> {
                                 val exploreSection = target == "feed-section" && expandedFromExplore
                                 val sections = when { expandedFromCollection && target == "feed-section" -> state.collectionSections
@@ -712,6 +738,39 @@ fun MusicApp(
                         }
                     }
                 }
+            }
+            // Full-window player sheet: header, controls and body move as one piece over the
+            // destination, which is already composed. The sheet leaves opaque from the drag's
+            // current offset, so there is no half-faded empty window.
+            AnimatedVisibility(
+                visible = page == "now",
+                enter = if (reduced) EnterTransition.None else slideInVertically(tween(300, easing = EmphasizedDecelerate)) { it },
+                exit = if (reduced) ExitTransition.None else slideOutVertically(tween(280, easing = EmphasizedAccelerate)) { it },
+            ) {
+                CompositionLocalProvider(LocalPlayerTones provides playerTones) {
+                    Column(Modifier.fillMaxSize()
+                        .offset { IntOffset(0, playerLift.floatValue.toInt()) }
+                        .background(playerTones?.top ?: MaterialTheme.colorScheme.background)
+                        .navigationBarsPadding()) {
+                        OnPlayerTones(Modifier.background(playerTones?.top ?: Color.Transparent)) {
+                            AppHeader("now", false, {},
+                                onHome = { navigate("home") }, onSettings = { navigate("settings") }, onBack = ::goBack,
+                                videoHome = false,
+                                recommendationEngine = state.recommendationEngine,
+                                spotifyConnected = state.spotifyAccount.connected,
+                                onRecommendationEngine = onRecommendationEngine,
+                                onConnectSpotify = onConnectSpotify) { }
+                        }
+                        NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering, ::goBack, cover,
+                            onLyrics = onLyrics, player = player, onVideoPlayback = onVideoPlayback, onVideoQuality = onVideoQuality,
+                            onReturnFromFullScreen = { playerReturning = true },
+                            lift = playerLift)
+                    }
+                }
+            }
+            if (playerHandoff.value > 0f) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = playerHandoff.value)))
+            }
             }
         }
     }
@@ -940,16 +999,6 @@ private fun HumSourceMenu(engine: RecommendationEngine, spotifyConnected: Boolea
 private fun AnimatedContentTransitionScope<String>.screenTransition(from: String, to: String): ContentTransform {
     val tabs = rootPages
     return when {
-        // The player grows out of the mini player at the bottom: a tall lift with a slight scale-up.
-        to == "now" -> (slideInVertically(tween(300, easing = EmphasizedDecelerate)) { it / 2 } + scaleIn(tween(300, easing = EmphasizedDecelerate), initialScale = .92f) + fadeIn(tween(220, easing = EmphasizedDecelerate)) togetherWith
-            fadeOut(tween(160))).using(null)
-        // The player leaves as one opaque sheet: it slides down its full height and reveals the
-        // page underneath, which settles up a hair. No shrink and no crossfade, so the sheet never
-        // pulls off the edges while fading over the destination.
-        from == "now" -> (fadeIn(tween(220, easing = EmphasizedDecelerate)) +
-            slideInVertically(tween(300, easing = EmphasizedDecelerate)) { it / 40 } togetherWith
-            slideOutVertically(tween(300, easing = EmphasizedAccelerate)) { it })
-            .apply { targetContentZIndex = -1f }.using(null)
         from in tabs && to in tabs -> {
             val dir = if (tabs.indexOf(to) > tabs.indexOf(from)) 1 else -1
             (slideInHorizontally(tween(EnterMs, easing = EmphasizedDecelerate)) { w -> dir * w / 12 } + fadeIn(tween(200, 40)) togetherWith
@@ -2270,7 +2319,9 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>?, metering: MeteringClaims,
     onMinimize: () -> Unit, cover: CoverColours?,
     onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics? = { null }, player: Player? = null, onVideoPlayback: (Boolean) -> Unit = {},
-    onVideoQuality: (Int) -> Unit = {}) {
+    onVideoQuality: (Int) -> Unit = {},
+    onReturnFromFullScreen: () -> Unit = {},
+    lift: androidx.compose.runtime.MutableFloatState) {
     val track = state.loadingTrack ?: state.current
     if (track == null) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { Text("Choose a recording to start listening.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -2295,20 +2346,13 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
         tones != null -> Modifier.background(tones.top)
         else -> Modifier.background(scheme.background)
     }
-    // "Swipe down to minimise" descends the whole player and fades it with it (like iOS), not
-    // just the cover card, so the controls sink as one piece instead of snapping away.
-    val lift = remember { mutableFloatStateOf(0f) }
     var videoFullScreen by rememberSaveable { mutableStateOf(false) }
     // The cover tone for the contents: Apple's tint on Apple, Room's room tone on Room (null
     // leaves the page's own look alone).
     CompositionLocalProvider(LocalPlayerTones provides tones) {
     OnPlayerTones(ground) {
     val saved = state.saved.any { it.libraryKey() == track.libraryKey() }
-    BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
-        translationY = lift.floatValue
-        // Fade over the same travel, so the player is gone by the time it reaches the bottom.
-        alpha = 1f - (lift.floatValue / (size.height.toFloat() * 1.05f)).coerceIn(0f, 1f)
-    }) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenHeight = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         // The cover fills the width between the gutters, sized to leave the title, meter and
         // controls in view. Classic keeps its smaller 0.3.32 cover.
@@ -2464,7 +2508,7 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                             title = track.title,
                             playing = playing, position = position, duration = duration,
                             quality = state.videoQuality, onQuality = onVideoQuality, onSeek = onSeek,
-                            onExitFullScreen = { videoFullScreen = false },
+                            onExitFullScreen = { videoFullScreen = false; onReturnFromFullScreen() },
                             onToggle = onToggle, onNext = onNext, onPrevious = onPrevious,
                             reduced = reduced)
         }
@@ -2565,14 +2609,21 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
         // leaves. The fade covers the surface's first frame and, more importantly, the rotation
         // back to portrait, so the exit never shows a stretched or frozen frame.
         var entered by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { entered = true }
+        val orientation = LocalConfiguration.current.orientation
+        val inPortrait by rememberUpdatedState(orientation == Configuration.ORIENTATION_PORTRAIT)
+        val inLandscape by rememberUpdatedState(orientation == Configuration.ORIENTATION_LANDSCAPE)
+        // The picture is revealed only once the activity has rotated into landscape; the way back
+        // out keeps the black cover until portrait is reached. A timeout keeps a black screen
+        // from becoming a dead end when the device refuses the rotation.
+        LaunchedEffect(Unit) { withTimeoutOrNull(900) { while (!inLandscape) delay(16) }; entered = true }
         val scrim by animateFloatAsState(if (closing) 1f else if (entered) 0f else 1f,
-            tween(if (closing) 160 else 220), label = "fullscreen scrim")
+            tween(if (reduced) 0 else if (closing) 140 else 200), label = "fullscreen scrim")
         LaunchedEffect(closing) {
-            if (closing) {
-                delay(170)
-                onExitFullScreen()
-            }
+            if (!closing) return@LaunchedEffect
+            delay(if (reduced) 0 else 150)
+            host?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            withTimeoutOrNull(1_000) { while (!inPortrait) delay(16) }
+            onExitFullScreen()
         }
         // The pointer detector is remembered once; read the live timeline through these.
         val livePosition by rememberUpdatedState(position)
@@ -3291,11 +3342,7 @@ private fun CoverDeck(track: Track, index: Int, previousTrack: Track?, nextTrack
                     if (axis == 2) {
                         val velocity = tracker.calculateVelocity().y
                         val minimize = lift.floatValue > dismissAt || (velocity > flick && lift.floatValue > 0f)
-                        if (minimize) memory.motion = scope.launch {
-                            if (!reduced) animate(lift.floatValue, screenHeight, animationSpec = tween(220, easing = EmphasizedAccelerate)) { v, _ -> lift.floatValue = v }
-                            else lift.floatValue = screenHeight
-                            onMinimize()
-                        } else settleVertical()
+                        if (minimize) onMinimize() else settleVertical()
                     } else {
                         val x = drag.floatValue
                         val v = tracker.calculateVelocity().x
