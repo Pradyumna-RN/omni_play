@@ -900,7 +900,7 @@ private fun HumWordmark(page: String, onHome: () -> Unit, engine: Recommendation
                 progress.animateTo(1f, spring(dampingRatio = 1f, stiffness = 800f))
             }
         } else if (hosted) {
-            if (reduced) progress.snapTo(0f) else progress.animateTo(0f, tween(BlinkMs, easing = FastOutLinearInEasing))
+            if (reduced) progress.snapTo(0f) else progress.animateTo(0f, tween(BlinkMs, easing = EmphasizedAccelerate))
             hosted = false
         }
     }
@@ -1015,7 +1015,7 @@ private fun AnimatedContentTransitionScope<String>.screenTransition(from: String
             (fadeIn(tween(EnterMs, delayMillis = 40, easing = EmphasizedDecelerate)) +
                 slideInVertically(PageSpring) { h -> if (forward) h / 16 else -h / 32 } +
                 scaleIn(tween(EnterMs, easing = EmphasizedDecelerate), initialScale = if (forward) .985f else 1.01f) togetherWith
-                fadeOut(tween(TwitchMs, easing = FastOutLinearInEasing))).using(null)
+                fadeOut(tween(TwitchMs, easing = EmphasizedAccelerate))).using(null)
         }
     }
 }
@@ -1036,7 +1036,7 @@ private fun HumNavigation(page: String, reduced: Boolean, searching: Boolean, on
     val look = LocalLook.current
     val items = listOf(navTabs[0], navTabs[1], NavTab("search", "Search", Icons.Outlined.Search, Icons.Filled.Search), navTabs[2])
     val selectedIndex = if (searching) 2 else items.indexOfFirst { it.id == page }.coerceAtLeast(0)
-    val position by animateFloatAsState(selectedIndex.toFloat(), if (reduced) snap() else spring(dampingRatio = .8f, stiffness = 520f), label = "pill")
+    val position by animateFloatAsState(selectedIndex.toFloat(), if (reduced) snap() else IndicatorSpring, label = "pill")
     val accent = LocalAccent.current.accent
     val onAccent = LocalAccent.current.onAccent
     Box(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -2747,7 +2747,7 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                                     scrub = null
                                 },
                                 thumb = {
-                                    Box(Modifier.size(14.dp).clip(CircleShape).background(Color.White))
+                                    Box(Modifier.size(14.dp).clip(CircleShape).background(HumPink))
                                 },
                                 track = { state ->
                                     val range = state.valueRange
@@ -2755,11 +2755,11 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                                         ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f) else 0f
                                     Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp))
                                         .background(Color.White.copy(alpha = .3f))) {
-                                        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(Color.White))
+                                        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(HumPink))
                                     }
                                 },
-                                colors = SliderDefaults.colors(activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = .3f),
-                                    thumbColor = Color.White),
+                                colors = SliderDefaults.colors(activeTrackColor = HumPink, inactiveTrackColor = Color.White.copy(alpha = .3f),
+                                    thumbColor = HumPink),
                                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
                             )
                             Text(clock(duration), color = Color.White.copy(alpha = .8f), fontSize = 12.sp,

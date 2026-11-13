@@ -40,7 +40,7 @@ internal const val SlideOffMs = 260
 internal const val SheetFastMs = 280
 internal const val SheetMs = 300
 internal const val SearchMs = 320
-internal const val BurstMs = 420
+internal const val BurstMs = 320
 internal const val PulseMs = 900
 internal val PressSpring = spring<Float>(dampingRatio = 1f, stiffness = 900f)
 internal val IndicatorSpring = spring<Float>(dampingRatio = 1f, stiffness = 520f)
@@ -94,7 +94,7 @@ internal fun LikeBurst(on: Boolean, reduced: Boolean, color: Color, modifier: Mo
             burst.snapTo(0f)
             kotlinx.coroutines.coroutineScope {
                 launch { burst.animateTo(1f, tween(BurstMs, easing = FastOutSlowInEasing)) }
-                pop.animateTo(1f, spring(dampingRatio = .35f, stiffness = Spring.StiffnessMedium))
+                pop.animateTo(1f, spring(dampingRatio = .8f, stiffness = Spring.StiffnessMedium))
             }
         } else { pop.snapTo(1f); burst.snapTo(1f) }
     }
