@@ -188,6 +188,9 @@ internal val HumDisplay = FontFamily(
     Font(R.font.bricolage_grotesque, FontWeight.Bold, variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(700))),
     Font(R.font.bricolage_grotesque, FontWeight.ExtraBold, variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(800))),
 )
+/** The "hum" wordmark: one style shared by every placement of it. */
+internal val HumWordmarkStyle = androidx.compose.ui.text.TextStyle(fontFamily = HumDisplay,
+    fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, fontSize = 22.sp, lineHeight = 22.sp, letterSpacing = (-.03).em)
 /** Apple's one face: the platform's own system font. It already carries optical sizing,
  * size-specific tracking, and the user's text-size setting, so the layout scales with type
  * instead of fighting it. Nothing bundled overrides it.
@@ -306,8 +309,8 @@ private val PageSpring = spring<IntOffset>(dampingRatio = .88f, stiffness = 420f
 private const val EnterMs = 240
 private const val ExitMs = 180
 /** Presses, toggles and indicators settle critically damped: quick, interruptible, no bounce. */
-private val PressSpring = spring<Float>(dampingRatio = 1f, stiffness = 900f)
-private val IndicatorSpring = spring<Float>(dampingRatio = 1f, stiffness = 520f)
+
+
 /** The dock slides on a spring, so a quick open/close never snaps mid-flight. */
 private val DockSpring = spring<IntOffset>(dampingRatio = 1f, stiffness = 480f)
 
@@ -610,8 +613,8 @@ fun MusicApp(
                                 LookChoice.ROOM -> AppNavigation(if (page !in rootPages) root else page, reduced, ::navigate)
                                 LookChoice.SOFT -> HumNavigation(if (page !in rootPages) root else page, reduced, false, ::navigate) { }
                                 LookChoice.HUM -> AnimatedVisibility(!searchOpen,
-                                    enter = if (reduced) EnterTransition.None else slideInVertically(tween(300, easing = EmphasizedDecelerate)) { it } + fadeIn(tween(EnterMs)),
-                                    exit = if (reduced) ExitTransition.None else slideOutVertically(tween(220, easing = EmphasizedAccelerate)) { it } + fadeOut(tween(QuickMs))) {
+                                    enter = if (reduced) EnterTransition.None else slideInVertically(tween(SheetMs, easing = EmphasizedDecelerate)) { it } + fadeIn(tween(EnterMs)),
+                                    exit = if (reduced) ExitTransition.None else slideOutVertically(tween(FadeSwapMs, easing = EmphasizedAccelerate)) { it } + fadeOut(tween(QuickMs))) {
                                     HumNavigation(if (page !in rootPages) root else page, reduced, searchOpen, ::navigate) { if (page !in rootPages) navigate(root); searchOpen = true }
                                 }
                             }
@@ -628,7 +631,7 @@ fun MusicApp(
                     AnimatedVisibility(
                         visible = state.error != null,
                         enter = if (reduced) EnterTransition.None else expandVertically(tween(EnterMs, easing = EmphasizedDecelerate)) + fadeIn(tween(EnterMs, 60)),
-                        exit = if (reduced) ExitTransition.None else shrinkVertically(tween(ExitMs, easing = EmphasizedAccelerate)) + fadeOut(tween(120)),
+                        exit = if (reduced) ExitTransition.None else shrinkVertically(tween(ExitMs, easing = EmphasizedAccelerate)) + fadeOut(tween(BlinkMs)),
                     ) {
                         // The error is shared, so Retry repeats what actually failed. The ViewModel
                         // names the origin; without one, a search or collection that came back empty
@@ -652,7 +655,7 @@ fun MusicApp(
                     AnimatedVisibility(
                         visible = offered,
                         enter = if (reduced) EnterTransition.None else expandVertically(tween(EnterMs, easing = EmphasizedDecelerate)) + fadeIn(tween(EnterMs, 60)),
-                        exit = if (reduced) ExitTransition.None else shrinkVertically(tween(ExitMs, easing = EmphasizedAccelerate)) + fadeOut(tween(120)),
+                        exit = if (reduced) ExitTransition.None else shrinkVertically(tween(ExitMs, easing = EmphasizedAccelerate)) + fadeOut(tween(BlinkMs)),
                     ) {
                         UpdateBanner(if (offered) state.update else lastOffered, onLater = { laterVersion = state.update.release?.version }, onDownload = onDownloadUpdate,
                             onInstall = onInstallUpdate, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
@@ -744,8 +747,8 @@ fun MusicApp(
             // current offset, so there is no half-faded empty window.
             AnimatedVisibility(
                 visible = page == "now",
-                enter = if (reduced) EnterTransition.None else slideInVertically(tween(300, easing = EmphasizedDecelerate)) { it },
-                exit = if (reduced) ExitTransition.None else slideOutVertically(tween(280, easing = EmphasizedAccelerate)) { it },
+                enter = if (reduced) EnterTransition.None else slideInVertically(tween(SheetMs, easing = EmphasizedDecelerate)) { it },
+                exit = if (reduced) ExitTransition.None else slideOutVertically(tween(SheetFastMs, easing = EmphasizedAccelerate)) { it },
             ) {
                 CompositionLocalProvider(LocalPlayerTones provides playerTones) {
                     Column(Modifier.fillMaxSize()
@@ -829,8 +832,8 @@ private fun AppHeader(page: String, searchOpen: Boolean, onCloseSearch: () -> Un
                     }
                 Box(Modifier.weight(1f)) {
                     androidx.compose.animation.AnimatedVisibility(searchOpen, Modifier.fillMaxWidth(),
-                        enter = if (calm) EnterTransition.None else slideInVertically(tween(320, easing = EmphasizedDecelerate)) { it * 12 } + fadeIn(tween(QuickMs)),
-                        exit = if (calm) ExitTransition.None else slideOutVertically(tween(260, easing = EmphasizedAccelerate)) { it * 12 } + fadeOut(tween(ExitMs))) {
+                        enter = if (calm) EnterTransition.None else slideInVertically(tween(SearchMs, easing = EmphasizedDecelerate)) { it * 12 } + fadeIn(tween(QuickMs)),
+                        exit = if (calm) ExitTransition.None else slideOutVertically(tween(SlideOffMs, easing = EmphasizedAccelerate)) { it * 12 } + fadeOut(tween(ExitMs))) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Spacer(Modifier.width(6.dp)); search()
                             IconButton(onClick = onCloseSearch, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Close, "Close search", Modifier.size(22.dp)) }
@@ -859,7 +862,7 @@ private fun AppWordmark(page: String, onHome: () -> Unit) {
         .semantics { contentDescription = "Music, go home"; selected = page == "home" }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         if (LocalLook.current.hum) {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("hum", fontFamily = HumDisplay, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, lineHeight = 22.sp, letterSpacing = (-.03).em)
+                Text("hum", style = HumWordmarkStyle)
                 Box(Modifier.padding(start = 1.dp, bottom = 3.dp).size(6.dp).background(LocalAccent.current.accent, CircleShape))
             }
         } else if (LocalLook.current.soft) {
@@ -896,7 +899,7 @@ private fun HumWordmark(page: String, onHome: () -> Unit, engine: Recommendation
                 progress.animateTo(1f, spring(dampingRatio = 1f, stiffness = 800f))
             }
         } else if (hosted) {
-            if (reduced) progress.snapTo(0f) else progress.animateTo(0f, tween(120, easing = FastOutLinearInEasing))
+            if (reduced) progress.snapTo(0f) else progress.animateTo(0f, tween(BlinkMs, easing = FastOutLinearInEasing))
             hosted = false
         }
     }
@@ -909,7 +912,7 @@ private fun HumWordmark(page: String, onHome: () -> Unit, engine: Recommendation
                 selected = page == "home"
             }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("hum", fontFamily = HumDisplay, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, lineHeight = 22.sp, letterSpacing = (-.03).em)
+                Text("hum", style = HumWordmarkStyle)
                 Box(Modifier.padding(start = 1.dp, bottom = 3.dp).size(6.dp).background(LocalAccent.current.accent, CircleShape))
                 if (interactive) Icon(Icons.Outlined.KeyboardArrowDown, null,
                     Modifier.padding(start = 1.dp, bottom = 1.dp).size(13.dp),
@@ -1001,8 +1004,8 @@ private fun AnimatedContentTransitionScope<String>.screenTransition(from: String
     return when {
         from in tabs && to in tabs -> {
             val dir = if (tabs.indexOf(to) > tabs.indexOf(from)) 1 else -1
-            (slideInHorizontally(tween(EnterMs, easing = EmphasizedDecelerate)) { w -> dir * w / 12 } + fadeIn(tween(200, 40)) togetherWith
-                slideOutHorizontally(tween(QuickMs, easing = EmphasizedAccelerate)) { w -> -dir * w / 16 } + fadeOut(tween(100))).using(null)
+            (slideInHorizontally(tween(EnterMs, easing = EmphasizedDecelerate)) { w -> dir * w / 12 } + fadeIn(tween(SoftMs, 40)) togetherWith
+                slideOutHorizontally(tween(QuickMs, easing = EmphasizedAccelerate)) { w -> -dir * w / 16 } + fadeOut(tween(TickMs))).using(null)
         }
         else -> {
             val forward = to in listOf("settings", "collection", "search")
@@ -1011,7 +1014,7 @@ private fun AnimatedContentTransitionScope<String>.screenTransition(from: String
             (fadeIn(tween(EnterMs, delayMillis = 40, easing = EmphasizedDecelerate)) +
                 slideInVertically(PageSpring) { h -> if (forward) h / 16 else -h / 32 } +
                 scaleIn(tween(EnterMs, easing = EmphasizedDecelerate), initialScale = if (forward) .985f else 1.01f) togetherWith
-                fadeOut(tween(110, easing = FastOutLinearInEasing))).using(null)
+                fadeOut(tween(TwitchMs, easing = FastOutLinearInEasing))).using(null)
         }
     }
 }
@@ -2641,7 +2644,7 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
             if (seekTick == 0) return@LaunchedEffect
             seekAlpha.snapTo(1f)
             delay(450)
-            seekAlpha.animateTo(0f, tween(220))
+            seekAlpha.animateTo(0f, tween(FadeSwapMs))
             seekDir = 0
         }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -2846,8 +2849,8 @@ private fun NowTitle(track: Track, reduced: Boolean, saved: Boolean, onSave: () 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         AnimatedContent(track, modifier = Modifier.weight(1f), contentKey = { it.id }, label = "now title", transitionSpec = {
             if (reduced) (EnterTransition.None togetherWith ExitTransition.None).using(null)
-            else ((fadeIn(tween(220, 60, EmphasizedDecelerate)) + slideInVertically(tween(280, easing = EmphasizedDecelerate)) { it / 4 }) togetherWith
-                (fadeOut(tween(100)) + slideOutVertically(tween(140, easing = EmphasizedAccelerate)) { -it / 8 })).using(SizeTransform(clip = false))
+            else ((fadeIn(tween(220, 60, EmphasizedDecelerate)) + slideInVertically(tween(SheetFastMs, easing = EmphasizedDecelerate)) { it / 4 }) togetherWith
+                (fadeOut(tween(TickMs)) + slideOutVertically(tween(140, easing = EmphasizedAccelerate)) { -it / 8 })).using(SizeTransform(clip = false))
         }) { shown -> Column(Modifier.fillMaxWidth()) { content(shown) } }
         Spacer(Modifier.width(12.dp))
         val accent = LocalAccent.current
@@ -3604,7 +3607,7 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
             else {
                 val dir = if (targetState > initialState) 1 else -1
                 (fadeIn(tween(EnterMs, 60)) + slideInHorizontally(tween(EnterMs, easing = EmphasizedDecelerate)) { it / 8 * dir }) togetherWith
-                    (fadeOut(tween(100)) + slideOutHorizontally(tween(QuickMs, easing = EmphasizedAccelerate)) { -it / 10 * dir })
+                    (fadeOut(tween(TickMs)) + slideOutHorizontally(tween(QuickMs, easing = EmphasizedAccelerate)) { -it / 10 * dir })
             }.using(SizeTransform(clip = false))
         }) { t -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (t == 0) {
@@ -4164,7 +4167,7 @@ private fun MiniPlayer(state: MusicState, onOpen: () -> Unit, onToggle: () -> Un
                     val forward = targetState.second >= initialState.second
                     if (reduced) (EnterTransition.None togetherWith ExitTransition.None).using(null)
                     else ((fadeIn(tween(SwapMs, 40)) + slideInVertically(tween(240, easing = EmphasizedDecelerate)) { if (forward) it / 2 else -it / 2 }) togetherWith
-                        (fadeOut(tween(100)) + slideOutVertically(tween(160, easing = EmphasizedAccelerate)) { if (forward) -it / 3 else it / 3 })).using(SizeTransform(clip = true))
+                        (fadeOut(tween(TickMs)) + slideOutVertically(tween(160, easing = EmphasizedAccelerate)) { if (forward) -it / 3 else it / 3 })).using(SizeTransform(clip = true))
                 },
             ) { (shown, _) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {

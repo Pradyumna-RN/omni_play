@@ -252,7 +252,7 @@ private fun SpeakerNode(label: String, channel: ChannelLevel, modifier: Modifier
     // The geometry stays fixed. Animation only changes opacity/brightness, and
     // reads in the draw/layer scopes so the player isn't recomposed each frame.
     val glow = animateFloatAsState(if (state == NodeState.ACTIVE) channelGlow(channel) else 0f,
-        tween(100, easing = LinearEasing), label = "Channel activity")
+        tween(TickMs, easing = LinearEasing), label = "Channel activity")
     Box(modifier.semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val inset = 2.dp.toPx()

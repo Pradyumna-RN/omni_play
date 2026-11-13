@@ -75,7 +75,7 @@ internal fun Modifier.songClickable(track: Track, target: SongMenuTarget = SongM
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed && !reduced) .97f else 1f,
-        if (reduced) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 900f), label = "press")
+        if (reduced) androidx.compose.animation.core.snap() else PressSpring, label = "press")
     return graphicsLayer { scaleX = scale; scaleY = scale }.combinedClickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current,
         role = Role.Button, onClickLabel = "Play", onClick = onClick,
         onLongClickLabel = "Song options", onLongClick = menus?.let { { it.open(target) } })

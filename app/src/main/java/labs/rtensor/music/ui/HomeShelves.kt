@@ -215,7 +215,7 @@ private fun ShelfButton(label: String, onClick: () -> Unit) {
 internal fun ShelfLoading() {
     val reduced = LocalReducedMotion.current
     val pulse by rememberInfiniteTransition(label = "shelf loading").animateFloat(.55f, 1f,
-        infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "pulse")
+        infiniteRepeatable(tween(PulseMs, easing = LinearEasing), RepeatMode.Reverse), label = "pulse")
     val block = MaterialTheme.colorScheme.onSurface.copy(alpha = .09f)
     Column(Modifier.fillMaxWidth().graphicsLayer { alpha = if (reduced) .8f else pulse }
         .clearAndSetSemantics { contentDescription = "Loading songs" },
