@@ -1179,6 +1179,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
             c.replaceMediaItem(index, refreshed)
             c.seekTo(index, position)
+            // Rebuild the child source with the new audio/video mode even though the item's
+            // identity (URI, cache key) is unchanged; the provider cannot update it in place.
+            c.prepare()
         }
     }
     fun trackHistory(value: Boolean) { library.trackHistory = value; if (!value) listen = null; mutable.update { it.copy(trackHistory = value) } }

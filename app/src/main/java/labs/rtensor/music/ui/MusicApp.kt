@@ -2459,7 +2459,8 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                             playing = playing, position = position, duration = duration,
                             quality = state.videoQuality, onQuality = onVideoQuality, onSeek = onSeek,
                             onExitFullScreen = { videoFullScreen = false },
-                            onToggle = onToggle, onNext = onNext, onPrevious = onPrevious)
+                            onToggle = onToggle, onNext = onNext, onPrevious = onPrevious,
+                            reduced = reduced)
         }
     }
     }
@@ -2516,12 +2517,17 @@ private fun VideoSurface(player: Player, onToggleFullScreen: () -> Unit, onToggl
     }
 }
 
-/** Full-screen video in YouTube's landscape player: the picture on black with a scrubber,
- *  transport, a quality menu and controls that fade out of the way. Back or a swipe down exits. */
+/** Full-screen video in YouTube's landscape player: the picture alone on black, a scrubber,
+ *  transport, a quality menu, and controls that fade away while it plays. A double tap on either
+ *  side jumps ten seconds with an immediate ripple; Back or a swipe down leaves full screen.
+ *  Motion follows the app's fluid-language rules: feedback on the press, springs instead of
+ *  fixed durations, and no movement at all when the system asks for reduced motion. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun FullScreenVideo(player: Player, host: Activity?, title: String, playing: Boolean,
     position: Long, duration: Long, quality: Int, onQuality: (Int) -> Unit, onSeek: (Long) -> Unit,
-    onExitFullScreen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit) {
+    onExitFullScreen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
+    reduced: Boolean) {
     Dialog(onDismissRequest = onExitFullScreen, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window
@@ -2545,12 +2551,28 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
         var controls by remember { mutableStateOf(true) }
         var menu by remember { mutableStateOf(false) }
         var scrub by remember { mutableStateOf<Float?>(null) }
+        // Double-tap seek: direction (-1 back, 1 forward) and a tick so a repeated tap replays the ripple.
+        var seekDir by remember { mutableIntStateOf(0) }
+        var seekTick by remember { mutableIntStateOf(0) }
+        val seekAlpha = remember { Animatable(0f) }
+        // The pointer detector is remembered once; read the live timeline through these.
+        val livePosition by rememberUpdatedState(position)
+        val liveDuration by rememberUpdatedState(duration)
         val accent = LocalAccent.current
+        // Controls stay while paused or while a menu/scrub is in progress; only playback lets them rest.
         LaunchedEffect(controls, playing, menu, scrub) {
-            if (controls && !menu && scrub == null) {
+            if (controls && playing && !menu && scrub == null) {
                 delay(4_000)
                 controls = false
             }
+        }
+        // The ripple lands on the tap, then withdraws. It never animates in: the response is immediate.
+        LaunchedEffect(seekTick) {
+            if (seekTick == 0) return@LaunchedEffect
+            seekAlpha.snapTo(1f)
+            delay(450)
+            seekAlpha.animateTo(0f, tween(220))
+            seekDir = 0
         }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             androidx.compose.ui.viewinterop.AndroidView(
@@ -2565,50 +2587,86 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                 update = { it.player = player },
                 modifier = Modifier.fillMaxSize(),
             )
-            // Transparent layer above the surface: tap shows or hides the controls, swipe down leaves.
-            Box(Modifier.fillMaxSize().pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var total = 0f
-                    var dragged = false
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (change.changedToUpIgnoreConsumed()) break
-                        val dy = change.positionChange().y
-                        if (dy != 0f) {
-                            dragged = true
-                            total += dy
+            // A transparent layer above the surface: a tap shows or hides the controls, a double tap
+            // on either half seeks, a downward drag leaves. The tap detector pays its double-tap
+            // delay because the gesture really exists here; the drag only commits past touch slop.
+            Box(Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            if (menu) menu = false else controls = !controls
+                        },
+                        onDoubleTap = { offset ->
+                            if (menu) { menu = false } else {
+                                val dir = if (offset.x < size.width / 2f) -1 else 1
+                                val target = (livePosition + dir * 10_000L).coerceIn(0L, liveDuration.coerceAtLeast(0L))
+                                onSeek(target)
+                                seekDir = dir
+                                seekTick++
+                            }
+                        },
+                    )
+                }
+                .pointerInput(Unit) {
+                    var pulled = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { pulled = 0f },
+                        onVerticalDrag = { change, amount ->
                             change.consume()
+                            pulled += amount
+                        },
+                        onDragEnd = {
+                            when {
+                                pulled > 90.dp.toPx() -> onExitFullScreen()
+                                pulled < -40.dp.toPx() -> controls = true
+                            }
+                            pulled = 0f
+                        },
+                        onDragCancel = { pulled = 0f },
+                    )
+                },
+            )
+            // Ten-second jump: two chevrons and the amount on the side that was tapped.
+            if (seekDir != 0) {
+                Box(Modifier.align(if (seekDir < 0) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 48.dp).size(92.dp)
+                    .graphicsLayer { alpha = seekAlpha.value }
+                    .clip(CircleShape).background(Color.Black.copy(alpha = .4f)),
+                    contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val arrow = if (seekDir < 0) Icons.Outlined.KeyboardArrowLeft else Icons.Outlined.KeyboardArrowRight
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(arrow, null, Modifier.size(26.dp), tint = Color.White)
+                            Icon(arrow, null, Modifier.offset(x = (-10).dp).size(26.dp), tint = Color.White)
                         }
-                    }
-                    when {
-                        !dragged -> { controls = !controls; menu = false }
-                        total > 90.dp.toPx() -> onExitFullScreen()
-                        total < -40.dp.toPx() -> controls = true
+                        Text("10 seconds", color = Color.White, fontSize = 11.sp)
                     }
                 }
-            })
-            AnimatedVisibility(visible = controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+            }
+            // Chrome materialises with a fade; reduced motion takes the fade's place, not a slide.
+            AnimatedVisibility(visible = controls,
+                enter = fadeIn(tween(if (reduced) 0 else 160)),
+                exit = fadeOut(tween(if (reduced) 0 else 220)),
+                modifier = Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(96.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent))))
-                    Row(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 6.dp, top = 4.dp, end = 16.dp)
+                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(108.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .55f), Color.Transparent))))
+                    Row(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 8.dp, top = 4.dp, end = 20.dp)
                         .fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onExitFullScreen,
-                            modifier = Modifier.size(48.dp).semantics { contentDescription = "Exit full screen" }) {
+                        VideoControlButton("Exit full screen", reduced = reduced, onClick = onExitFullScreen) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(26.dp), tint = Color.White)
                         }
-                        Text(title, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(start = 4.dp))
+                        Text(title, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            letterSpacing = .1.sp, modifier = Modifier.weight(1f).padding(start = 6.dp))
                     }
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .8f)))))
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(196.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .78f)))))
                     Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().fillMaxWidth()
-                        .padding(start = 18.dp, end = 12.dp, bottom = 10.dp)) {
+                        .padding(start = 20.dp, end = 12.dp, bottom = 8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val shown = scrub?.let { (it * duration).toLong() } ?: position
-                            Text(clock(shown), color = Color.White, fontSize = 12.sp)
+                            Text(clock(shown), color = Color.White, fontSize = 12.sp,
+                                modifier = Modifier.widthIn(min = 38.dp), textAlign = TextAlign.Start)
                             Slider(
                                 value = if (duration > 0) (scrub ?: (position.toFloat() / duration)).coerceIn(0f, 1f) else 0f,
                                 onValueChange = { scrub = it },
@@ -2616,42 +2674,71 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                                     scrub?.let { onSeek((it * duration).toLong()) }
                                     scrub = null
                                 },
-                                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = accent.accent,
-                                    inactiveTrackColor = Color.White.copy(alpha = .35f)),
-                                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                                thumb = {
+                                    Box(Modifier.size(14.dp).clip(CircleShape).background(Color.White))
+                                },
+                                track = { state ->
+                                    val range = state.valueRange
+                                    val fraction = if (range.endInclusive > range.start)
+                                        ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f) else 0f
+                                    Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp))
+                                        .background(Color.White.copy(alpha = .3f))) {
+                                        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(Color.White))
+                                    }
+                                },
+                                colors = SliderDefaults.colors(activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = .3f),
+                                    thumbColor = Color.White),
+                                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
                             )
-                            Text(clock(duration), color = Color.White.copy(alpha = .85f), fontSize = 12.sp)
+                            Text(clock(duration), color = Color.White.copy(alpha = .8f), fontSize = 12.sp,
+                                modifier = Modifier.widthIn(min = 38.dp), textAlign = TextAlign.End)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onPrevious, modifier = Modifier.size(52.dp).semantics { contentDescription = "Previous" }) {
+                            VideoControlButton("Previous", size = 52.dp, reduced = reduced, onClick = onPrevious) {
                                 Icon(Glyph.Previous, null, Modifier.size(30.dp), tint = Color.White)
                             }
-                            IconButton(onClick = onToggle, modifier = Modifier.size(64.dp).semantics { contentDescription = if (playing) "Pause" else "Play" }) {
+                            Spacer(Modifier.width(4.dp))
+                            VideoControlButton(if (playing) "Pause" else "Play", size = 64.dp, reduced = reduced, onClick = onToggle) {
                                 Icon(if (playing) Glyph.Pause else Icons.Outlined.PlayArrow, null, Modifier.size(40.dp), tint = Color.White)
                             }
-                            IconButton(onClick = onNext, modifier = Modifier.size(52.dp).semantics { contentDescription = "Next" }) {
+                            Spacer(Modifier.width(4.dp))
+                            VideoControlButton("Next", size = 52.dp, reduced = reduced, onClick = onNext) {
                                 Icon(Glyph.Next, null, Modifier.size(30.dp), tint = Color.White)
                             }
                             Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { menu = !menu },
-                                modifier = Modifier.semantics { contentDescription = "Video quality" }) {
-                                Icon(Icons.Outlined.Settings, null, Modifier.size(22.dp), tint = Color.White)
+                            val source = remember { MutableInteractionSource() }
+                            val pressed by source.collectIsPressedAsState()
+                            val scale by animateFloatAsState(if (pressed && !reduced) .94f else 1f,
+                                if (reduced) snap<Float>() else PressSpring, label = "quality press")
+                            Row(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+                                .clip(RoundedCornerShape(50)).clickable(interactionSource = source, indication = LocalIndication.current) { menu = !menu }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .semantics { contentDescription = "Video quality" },
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.Settings, null, Modifier.size(20.dp), tint = Color.White)
                                 Spacer(Modifier.width(6.dp))
                                 Text(if (quality <= 0) "Auto" else "${quality}p", color = Color.White, fontSize = 12.sp)
                             }
-                            IconButton(onClick = onExitFullScreen, modifier = Modifier.size(52.dp).semantics { contentDescription = "Exit full screen" }) {
+                            VideoControlButton("Exit full screen", size = 52.dp, reduced = reduced, onClick = onExitFullScreen) {
                                 Icon(Glyph.FullscreenExit, null, Modifier.size(26.dp), tint = Color.White)
                             }
                         }
                     }
                 }
             }
-            if (menu) {
-                Surface(color = Color(0xFF212121), shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 78.dp).width(210.dp)) {
+            // The menu grows out of the gear that opened it, so its origin is obvious.
+            AnimatedVisibility(
+                visible = menu,
+                enter = fadeIn(tween(if (reduced) 0 else 140)) + scaleIn(initialScale = if (reduced) 1f else .92f,
+                    animationSpec = tween(if (reduced) 0 else 180), transformOrigin = TransformOrigin(1f, 1f)),
+                exit = fadeOut(tween(if (reduced) 0 else 120)) + scaleOut(targetScale = if (reduced) 1f else .94f,
+                    animationSpec = tween(if (reduced) 0 else 140), transformOrigin = TransformOrigin(1f, 1f)),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 84.dp),
+            ) {
+                Surface(color = Color(0xF21F1F1F), shape = RoundedCornerShape(14.dp), modifier = Modifier.width(216.dp)) {
                     Column(Modifier.padding(vertical = 8.dp)) {
-                        Text("Quality", color = Color.White.copy(alpha = .7f), fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                        Text("Quality", color = Color.White.copy(alpha = .65f), fontSize = 12.sp,
+                            letterSpacing = .2.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                         listOf(0 to "Auto", 720 to "720p", 480 to "480p", 360 to "360p", 240 to "240p", 144 to "144p").forEach { (height, label) ->
                             Row(Modifier.fillMaxWidth().clickable {
                                 onQuality(height); menu = false
@@ -2664,6 +2751,21 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                 }
             }
         }
+    }
+}
+
+/** A player control that answers on the press: a small spring scale, no waiting for release. */
+@Composable
+private fun VideoControlButton(description: String, size: Dp = 48.dp, reduced: Boolean, onClick: () -> Unit,
+    content: @Composable () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed && !reduced) .9f else 1f,
+        if (reduced) snap<Float>() else PressSpring, label = "video control press")
+    Box(Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
+        .clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick)
+        .semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
+        content()
     }
 }
 

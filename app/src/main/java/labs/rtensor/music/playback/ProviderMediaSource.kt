@@ -103,13 +103,17 @@ private class ProviderMediaSource(private var item: MediaItem, private val track
 
     /** A metadata-only edit (an artist found later) must not rebuild the playing source:
      * that restarts the song from zero and resolves its audio again. A changed URI, cache
-     * key, local file or source attempt still recreates the child, as recovery relies on. */
+     * key, local file, source attempt or audio/video revision still recreates the child,
+     * as recovery and the picture toggle rely on: an audio-only child has no video track,
+     * so keeping it would leave the surface black. */
     override fun canUpdateMediaItem(mediaItem: MediaItem): Boolean {
         val config = mediaItem.localConfiguration ?: return false
         val attempt = { m: MediaItem -> m.mediaMetadata.extras?.getInt("source_attempt") ?: 0 }
         val master = { m: MediaItem -> m.mediaMetadata.extras?.getString("local_master") }
+        val revision = { m: MediaItem -> m.mediaMetadata.extras?.getInt("video_rev") ?: 0 }
         return (config == item.localConfiguration || config == displayItem.localConfiguration) &&
-            attempt(mediaItem) == attempt(item) && master(mediaItem) == master(item)
+            attempt(mediaItem) == attempt(item) && master(mediaItem) == master(item) &&
+            revision(mediaItem) == revision(item)
     }
 
     override fun updateMediaItem(mediaItem: MediaItem) {
