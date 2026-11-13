@@ -85,6 +85,10 @@ class LibraryStore(context: Context) {
     var smartDownloadsMax: Int
         get() = prefs.getInt("smart_downloads_max", 20)
         set(value) { prefs.edit().putInt("smart_downloads_max", value.coerceIn(1, 200)).apply() }
+    /** Prefer video over audio for YouTube-source playback. */
+    var videoPlayback: Boolean
+        get() = prefs.getBoolean("video_playback", true)
+        set(value) { prefs.edit().putBoolean("video_playback", value).apply() }
 
     companion object {
         /** The phone's latest Home recommendations, so the car can show them without the UI. */

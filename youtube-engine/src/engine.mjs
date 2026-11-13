@@ -1,6 +1,6 @@
 import { fetchBrowsePage, fetchBrowseContinuation } from './browse-pages.mjs';
 import { advanceHomeCursor } from './feed-cursor.mjs';
-import { Innertube, Player, Platform, Log, Constants, ClientType, Utils } from 'youtubei.js/web';
+import { Innertube, Player, Platform, Log, Constants, ClientType, Utils, FormatUtils } from 'youtubei.js/web';
 import { track, sections, safeError, largestArtwork, isMusic, audioVersion, videoSections, videoTrack } from './mapping.mjs';
 import { createLibraryActions, libraryMethods, searchSuggestions } from './library-actions.mjs';
 import { evaluatePlayer } from './evaluator.mjs';
@@ -455,6 +455,69 @@ function emitMetadata(id, info) {
   if (metadata.title || metadata.artist) emit('metadata', metadata);
   return metadata;
 }
+
+// The manifest writer keeps only what every Android device decodes. DRM, OTF-only, live DVR and
+// high-bitrate/4K formats are dropped; everything else is merged into one static MPEG-DASH manifest.
+const keepStream = format => {
+  if (format.drm_families?.length || format.is_drc) return true;
+  const mime = String(format.mime_type || '').split(';')[0];
+  if (format.has_text) return true;
+  if (format.has_video) {
+    const codec = (String(format.mime_type).match(/codecs="([^"]+)"/) || [])[1] || '';
+    if (!/avc1|vp09|h264|hevc|hev1/i.test(codec)) return true;
+    if ((format.width || 0) > 1920) return true;
+    if (!format.index_range && !format.init_range && !format.is_type_otf) return true;
+    return false;
+  }
+  if (format.has_audio) {
+    if (!/^audio\/(mp4|webm)/i.test(mime)) return true;
+    if (format.target_duration_sec || format.is_post_live_dvr) return true;
+    if (!format.index_range && !format.init_range && !format.is_type_otf) return true;
+    return false;
+  }
+  return true;
+};
+
+async function buildManifest(api, info) {
+  if (!info?.streaming_data) throw failure('NO_AUDIO', 'YouTube did not provide a video stream for this recording.', `video: no streaming data`);
+  const cpn = Utils.generateRandomString(16);
+  return FormatUtils.toDash(info.streaming_data, false, url => url, keepStream, cpn, api.session.player, api.actions);
+}
+
+async function resolveVideo(api, id, forceProof = false, rejectedPaths = []) {
+  if (!/^[A-Za-z0-9_-]{11}$/.test(id)) throw failure('LINK', 'Choose a valid YouTube recording.');
+  const rejected = new Set(rejectedPaths);
+  if (PLAYBACK_PATHS.every(path => rejected.has(path))) throw failure('MEDIA_REJECTED', 'YouTube rejected every playback path. Tap Retry to try again.', 'video: all playback paths rejected');
+  const guestLadder = GUEST_CLIENTS.filter(client => !rejected.has(pathId(client, false)));
+  const webLadder = ['YTMUSIC', 'WEB'].filter(client => !rejected.has(pathId(client, true))).map(client => [client, true]);
+  const hopeless = () => false;
+  const attempt = async (client, verified) => {
+    const path = pathId(client, verified);
+    if (GUEST_CLIENTS.includes(client)) {
+      const guest = await guestTube(api, client);
+      if (client === 'WEB_EMBEDDED') { await embedContext(api, id); await ensurePlayer(api).catch(() => {}); }
+      if (client === 'VISIONOS') await visionVisitorData(api);
+      if (api.session.player) guest.session.player = api.session.player;
+      const info = await guest.getInfo(id, { client: guestClientType(client) });
+      return { manifest: await buildManifest(guest, info), playbackPath: path };
+    }
+    await ensurePlayer(api).catch(() => {});
+    if (client === 'WEB') await prepareWebPlayback(api);
+    const tokens = verified ? await playbackProof(api, id, client) : undefined;
+    const info = await api.getInfo(id, { client, ...(tokens ? { po_token: tokens.playerToken } : {}) });
+    return { manifest: await buildManifest(api, info), playbackPath: path };
+  };
+  const stages = forceProof ? [webLadder] : [[...guestLadder], webLadder];
+  const errors = [];
+  for (const stage of stages) {
+    if (hopeless()) break;
+    for (const [client, verified] of stage) {
+      try { return await attempt(client, verified); }
+      catch (e) { errors.push(normalizePlayerError(client, e)); }
+    }
+  }
+  throw failure(errors[0]?.code || 'PLAYER_REJECTED', errors[0]?.message || 'YouTube could not start this video. Tap Retry to try again.', `video: ${errors.map(e => `${e.message}`).join(' | ').slice(0, 800)}`);
+}
 const resolving = new Map();
 function sharedResolve(api, id, forceProof, rejectedPaths, requiredFormat) {
   const key = JSON.stringify([id, forceProof, rejectedPaths, requiredFormat]);
@@ -499,6 +562,12 @@ globalThis.musicCall = async (id, method, args) => {
         const rejected = Array.isArray(args.rejectedPaths) ? [...new Set(args.rejectedPaths.filter(p => PLAYBACK_PATHS.includes(p)))].sort() : [];
         const required = args.requiredFormat || null;
         result = await sharedResolve(api, args.videoId, !!args.forceProof, rejected, required); break;
+      }
+      case 'resolveVideo': {
+        const rejected = Array.isArray(args.rejectedPaths) ? [...new Set(args.rejectedPaths.filter(p => PLAYBACK_PATHS.includes(p)))].sort() : [];
+        const key = JSON.stringify(['v', args.videoId, !!args.forceProof, rejected]);
+        if (!resolving.has(key)) resolving.set(key, resolveVideo(api, args.videoId, !!args.forceProof, rejected).finally(() => resolving.delete(key)));
+        result = await resolving.get(key); break;
       }
       case 'confirm-playback': {
         if (!/^[A-Za-z0-9_-]{11}$/.test(args.videoId) || !PLAYBACK_PATHS.includes(args.playbackPath)) throw failure('OPERATION', 'Invalid playback confirmation.');

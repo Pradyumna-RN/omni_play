@@ -163,6 +163,8 @@ data class MusicState(
     val smartDownloadsMax: Int = 20,
     val smartDownloadsBusy: Boolean = false,
     val smartDownloadsMessage: String? = null,
+    /** Prefer the video surface for YouTube-source playback; false keeps the thumbnail and audio-only resolution. */
+    val videoPlayback: Boolean = true,
 ) { val downloadedKeys: Set<String> get() = downloads.mapTo(HashSet()) { it.track.libraryKey() }
     val playlistBusy: Boolean get() = playlistLoading || playlistMutating }
 
@@ -204,6 +206,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         autoplay = library.autoplay, trackHistory = library.trackHistory,
         smartDownloads = library.smartDownloads,
         smartDownloadsMax = library.smartDownloadsMax,
+        videoPlayback = library.videoPlayback,
         mastersSummary = if (masters.accessLost) MASTERS_ACCESS_LOST else summary(masters.entries, masters.folder != null),
         playbackSources = sources.settings.connections.value.map { it.summary() },
     ))
@@ -211,6 +214,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val mutablePosition = MutableStateFlow(0L)
     val playbackPosition = mutablePosition.asStateFlow()
     val audioLevels = AudioPipeline.levels
+    /** The connected player for the video surface when the YouTube video source is playing. */
+    val player: Player? get() = controller
     fun setMetering(enabled: Boolean) { AudioPipeline.setMetering(enabled && mutable.value.developerOptions) }
     fun developerOptions(enabled: Boolean) {
         library.developerOptions = enabled
@@ -1145,6 +1150,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun autoplay(value: Boolean) {
         library.autoplay = value; mutable.update { it.copy(autoplay = value) }
         if (value) radio?.request() else radio?.reset()
+    }
+    fun videoPlayback(enabled: Boolean) {
+        library.videoPlayback = enabled
+        mutable.update { it.copy(videoPlayback = enabled) }
+        withController { c ->
+            val item = c.currentMediaItem ?: return@withController
+            val index = c.currentMediaItemIndex
+            val position = c.currentPosition
+            val extras = Bundle(item.mediaMetadata.extras ?: Bundle())
+            // A counter makes the item look different so the provider rebuilds with the new mode.
+            extras.putInt("video_rev", (extras.getInt("video_rev")) + 1)
+            val refreshed = item.buildUpon()
+                .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+            c.replaceMediaItem(index, refreshed)
+            c.seekTo(index, position)
+        }
     }
     fun trackHistory(value: Boolean) { library.trackHistory = value; if (!value) listen = null; mutable.update { it.copy(trackHistory = value) } }
     /** Explicit queue choices preserve the current audio and take precedence over generated radio. */

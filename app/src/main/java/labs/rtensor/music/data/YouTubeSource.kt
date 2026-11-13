@@ -5,6 +5,9 @@ import org.json.JSONObject
 
 class YouTubeSource(context: Context) {
     val runtime = YouTubeRuntime.get(context)
+    /** An adaptive (MPEG-DASH) presentation of one recording: one MPD file with video + blocked audio segments. */
+    data class VideoStream(val manifest: String, val mimeType: String?, val headers: Map<String, String>,
+        val contentLength: Long, val playbackPath: String)
     suspend fun metadata(track: Track) {
         if (track.source == Source.YOUTUBE) runtime.call("metadata", JSONObject().put("videoId", track.id.removePrefix("yt:")))
     }
@@ -76,6 +79,21 @@ class YouTubeSource(context: Context) {
             json.optLong("contentLength", 0),
             json.optString("playbackPath"),
             json.optInt("formatId"),
+        )
+    }
+
+    /** The adaptive manifest for the recording, used by the video source's video layer. */
+    suspend fun resolveVideo(track: Track, forceProof: Boolean = false, rejectedPaths: Collection<String> = emptyList()): VideoStream {
+        val canonical = YouTubeLink.normalize(track.url)?.takeIf { it.contains("/watch?v=") }
+            ?: throw SourceException("LINK", "Choose a valid YouTube recording.")
+        val json = runtime.call("resolveVideo", JSONObject().put("videoId", canonical.substringAfter("?v=")).put("forceProof", forceProof).put("rejectedPaths", org.json.JSONArray(rejectedPaths)))
+        val headers = json.optJSONObject("headers") ?: JSONObject()
+        return VideoStream(
+            json.getString("manifest"),
+            json.optString("mimeType"),
+            headers.keys().asSequence().associateWith { headers.getString(it) },
+            json.optLong("contentLength", 0),
+            json.optString("playbackPath"),
         )
     }
 

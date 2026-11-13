@@ -129,6 +129,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.media3.common.Player
 import labs.rtensor.music.recommendations.RecommendationEngine
 import labs.rtensor.music.data.Recommender
 import androidx.core.view.WindowCompat
@@ -442,6 +443,8 @@ fun MusicApp(
     audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>? = null,
     onMetering: (Boolean) -> Unit = {},
     onDeveloperOptions: (Boolean) -> Unit = {},
+    player: Player? = null,
+    onVideoPlayback: (Boolean) -> Unit = {},
     onRecommendationEngine: (labs.rtensor.music.recommendations.RecommendationEngine) -> Unit = {},
     onSmartDownloads: (Boolean) -> Unit = {},
     onSmartDownloadsRange: (Int) -> Unit = {},
@@ -645,7 +648,7 @@ fun MusicApp(
                                     onLyrics = { track -> onLyrics(track) }, onTranslateLyrics = { id, text -> onTranslateLyrics(id, text) }, onSyncedLyrics = { track -> onSyncedLyrics(track) })
                             }
                             "library" -> LibraryScreen(state, ::play, onSave, ::focusSearch, onRemovePlay, onSmartDownloads, onSmartDownloadsRange)
-                            "now" -> NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering, ::goBack, cover, onLyrics = onLyrics)
+                            "now" -> NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering, ::goBack, cover, onLyrics = onLyrics, player = player, onVideoPlayback = onVideoPlayback)
                             "provider-feed", "feed-section" -> {
                                 val exploreSection = target == "feed-section" && expandedFromExplore
                                 val sections = when { expandedFromCollection && target == "feed-section" -> state.collectionSections
@@ -2252,7 +2255,7 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     onSave: (Track) -> Unit, onSkipTo: (Int) -> Unit, onProcessing: (Boolean) -> Unit, playbackPosition: StateFlow<Long>?, onRetryRadio: () -> Unit,
     audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>?, metering: MeteringClaims,
     onMinimize: () -> Unit, cover: CoverColours?,
-    onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics? = { null }) {
+    onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics? = { null }, player: Player? = null, onVideoPlayback: (Boolean) -> Unit = {}) {
     val track = state.loadingTrack ?: state.current
     if (track == null) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { Text("Choose a recording to start listening.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -2280,6 +2283,7 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     // "Swipe down to minimise" descends the whole player and fades it with it (like iOS), not
     // just the cover card, so the controls sink as one piece instead of snapping away.
     val lift = remember { mutableFloatStateOf(0f) }
+    var videoFullScreen by rememberSaveable { mutableStateOf(false) }
     // The cover tone for the contents: Apple's tint on Apple, Room's room tone on Room (null
     // leaves the page's own look alone).
     CompositionLocalProvider(LocalPlayerTones provides tones) {
@@ -2328,10 +2332,18 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
         val playerBlock: @Composable () -> Unit = {
                 Column(Modifier.fillMaxWidth()) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Box(Modifier.width(coverSize)) {
-                            CoverDeck(track, queueIndex, state.queue.getOrNull(queueIndex - 1), state.queue.getOrNull(queueIndex + 1), reduced,
-                                canPrevious = canSkip, canNext = canSkip && hasNext, onPrevious = onPrevious, onNext = onNext, onMinimize = onMinimize,
-                                lift = lift, screenHeight = screenHeight)
+                        val wantsVideo = state.videoPlayback && player != null && state.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO
+                        if (wantsVideo) {
+                            VideoSurface(player!!,
+                                onToggleFullScreen = { videoFullScreen = true },
+                                onToggleVideo = onVideoPlayback,
+                                Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(look.card))
+                        } else {
+                            Box(Modifier.width(coverSize)) {
+                                CoverDeck(track, queueIndex, state.queue.getOrNull(queueIndex - 1), state.queue.getOrNull(queueIndex + 1), reduced,
+                                    canPrevious = canSkip, canNext = canSkip && hasNext, onPrevious = onPrevious, onNext = onNext, onMinimize = onMinimize,
+                                    lift = lift, screenHeight = screenHeight)
+                            }
                         }
                     }
                     if (look.classic) {
@@ -2414,8 +2426,75 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
             item(key = "player-tail") { playerTail() }
             queueItems()
         }
+        // A full-screen black layer above everything with just the video. The back button exits.
+        if (videoFullScreen && state.videoPlayback && player != null && state.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO) {
+            FullScreenVideo(player, onExitFullScreen = { videoFullScreen = false }, onToggleVideo = onVideoPlayback)
+        }
     }
     }
+    }
+}
+
+/** The video for the YouTube source: PlayerView in the cover position with its own full-screen and audio-only arrows. */
+@Composable
+private fun VideoSurface(player: Player, onToggleFullScreen: () -> Unit, onToggleVideo: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier.background(Color.Black)) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                androidx.media3.ui.PlayerView(ctx).apply {
+                    useController = false
+                    setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM)
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    keepScreenOn = true
+                }
+            },
+            update = { it.player = player },
+            modifier = Modifier.fillMaxSize(),
+        )
+        Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            IconButton(onClick = { onToggleVideo(false) },
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f))
+                    .semantics { contentDescription = "Audio only" }) {
+                Icon(Glyph.MusicNote, null, Modifier.size(22.dp), tint = Color.White)
+            }
+            IconButton(onClick = onToggleFullScreen,
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f))
+                    .semantics { contentDescription = "Full screen" }) {
+                Icon(Glyph.Fullscreen, null, Modifier.size(22.dp), tint = Color.White)
+            }
+        }
+    }
+}
+
+/** Full-screen video with only one exit arrow; the back button also exits. */
+@Composable
+private fun FullScreenVideo(player: Player, onExitFullScreen: () -> Unit, onToggleVideo: (Boolean) -> Unit) {
+    BackHandler(enabled = true) { onExitFullScreen() }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                androidx.media3.ui.PlayerView(ctx).apply {
+                    useController = false
+                    setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL)
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    keepScreenOn = true
+                }
+            },
+            update = { it.player = player },
+            modifier = Modifier.fillMaxSize(),
+        )
+        Row(Modifier.align(Alignment.TopEnd).padding(8.dp).statusBarsPadding(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            IconButton(onClick = { onToggleVideo(false); onExitFullScreen() },
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f))
+                    .semantics { contentDescription = "Audio only" }) {
+                Icon(Glyph.MusicNote, null, Modifier.size(22.dp), tint = Color.White)
+            }
+            IconButton(onClick = onExitFullScreen,
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f))
+                    .semantics { contentDescription = "Exit full screen" }) {
+                Icon(Glyph.FullscreenExit, null, Modifier.size(22.dp), tint = Color.White)
+            }
+        }
     }
 }
 
@@ -3212,7 +3291,7 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
                     }
                 }
                 if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.SPOTIFY) Text("Spotify discovery is experimental.", fontSize = 12.sp, color = scheme.onSurfaceVariant)
-                if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) Text("YouTube videos discovery is experimental; playback stays audio-only. Video can be enabled in a later update.", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) Text("YouTube videos discovery is experimental. Turn video off in the player to keep playback audio-only.", fontSize = 12.sp, color = scheme.onSurfaceVariant)
                 if (state.spotifyAccount.connecting) Text("Connecting Spotify…", fontSize = 12.sp, color = scheme.onSurfaceVariant)
                 if (state.spotifyAccount.connected) {
                     CardDivider()
