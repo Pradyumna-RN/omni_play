@@ -132,7 +132,7 @@ internal fun ListeningRoom(state: MusicState, levels: StateFlow<AudioLevelFrame?
         if (track != null) {
             val detail = listOf(track.artist, if (layout.processed) "processed" else "original").filter { it.isNotBlank() }.joinToString(" · ")
             Row(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(14.dp))
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp).clip(look.control)
                     // A dark glass under the song keeps its text readable over the brightest glow.
                     .background(RoomStage.copy(alpha = RoomScrim))
                     .songClickable(track, onClick = onOpen)
@@ -140,7 +140,7 @@ internal fun ListeningRoom(state: MusicState, levels: StateFlow<AudioLevelFrame?
                     .padding(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Artwork(track, Modifier.size(44.dp).clip(RoundedCornerShape(9.dp)), size = 44.dp)
+                Artwork(track, Modifier.size(44.dp).clip(look.art), size = 44.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     // The song is read once, from the row's description above.

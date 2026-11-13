@@ -40,11 +40,12 @@ internal fun UpdateState.offered(dismissedVersion: String?): Boolean = release !
 @Composable
 internal fun UpdateBanner(update: UpdateState, onLater: () -> Unit, onDownload: () -> Unit, onInstall: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
+    val look = LocalLook.current
     val release = update.release ?: return
     // Only a tap on Update may open the installer; a download finishing later must not surprise anyone.
     var requested by rememberSaveable(release.version) { mutableStateOf(false) }
     LaunchedEffect(update.apkPath, requested) { if (requested && update.apkPath != null) { requested = false; onInstall() } }
-    Surface(shape = RoundedCornerShape(18.dp), color = scheme.surfaceVariant, contentColor = scheme.onSurface, modifier = modifier.fillMaxWidth()) {
+    Surface(shape = look.card, color = scheme.surfaceVariant, contentColor = scheme.onSurface, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Update Hum", Modifier.semantics { heading() }, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(update.message.ifBlank { "Version ${release.version} is available." }, fontSize = 13.sp, lineHeight = 19.sp)

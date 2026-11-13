@@ -970,7 +970,7 @@ private fun HumSourceMenu(engine: RecommendationEngine, spotifyConnected: Boolea
                 val available = option != RecommendationEngine.SPOTIFY || spotifyConnected
                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
                     .padding(horizontal = 6.dp)
-                    .clip(if (look.classic) RectangleShape else RoundedCornerShape(12.dp))
+                    .clip(look.control)
                     .selectable(selected = selected, role = Role.RadioButton, onClick = {
                         onClose()
                         if (available) onEngine(option) else onConnectSpotify()
@@ -1584,6 +1584,7 @@ private fun YouTubeVideoFeed(state: MusicState, onPlay: (Track, List<Track>) -> 
 @Composable
 private fun YouTubeVideoCard(entry: FeedEntry, onPlay: (Track, List<Track>) -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
+    val look = LocalLook.current
     val track = remember(entry) { entry.asTrack().copy(isMusic = false) }
     val avatar = remember(entry.channelArtwork, track) { if (entry.channelArtwork.isBlank()) track else track.copy(artwork = entry.channelArtwork) }
     // Play the video on its own so autoplay seeds this video's own next recommendations, not the
@@ -1592,7 +1593,7 @@ private fun YouTubeVideoCard(entry: FeedEntry, onPlay: (Track, List<Track>) -> U
     // YouTube's metadata line under the title: "Channel · 1.2M views · 2 days ago".
     val meta = remember(entry) { listOf(entry.artist.ifBlank { track.artist }, entry.views, entry.published).filter { it.isNotBlank() }.joinToString(" · ") }
     Column(modifier.fillMaxWidth().padding(vertical = 8.dp).songClickable(track, onClick = play)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceVariant)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(look.art).background(scheme.surfaceVariant)) {
             Artwork(track, Modifier.fillMaxSize(), size = 480.dp)
             if (track.durationMs > 0) Box(
                 Modifier.align(Alignment.BottomEnd).padding(8.dp)
@@ -2802,7 +2803,7 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                     animationSpec = tween(if (reduced) 0 else 140), transformOrigin = TransformOrigin(1f, 1f)),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 84.dp),
             ) {
-                Surface(color = Color(0xF21F1F1F), shape = RoundedCornerShape(14.dp), modifier = Modifier.width(216.dp)) {
+                Surface(color = LocalLook.current.stage, shape = LocalLook.current.control, modifier = Modifier.width(216.dp)) {
                     Column(Modifier.padding(vertical = 8.dp)) {
                         Text("Quality", color = Color.White.copy(alpha = .65f), fontSize = 12.sp,
                             letterSpacing = .2.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))

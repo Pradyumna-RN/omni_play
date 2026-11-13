@@ -47,7 +47,7 @@ internal fun PlaybackSourcesEditor(state: MusicState, onDismiss: () -> Unit,
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Recommendations use your selected discovery service. The audio source is shown separately in the player. Playback checks matching surround and lossless recordings; stereo plays unchanged.",
             fontSize = 13.sp, lineHeight = 19.sp, color = scheme.onSurfaceVariant)
-        Surface(shape = PanelShape, color = scheme.surfaceVariant.copy(alpha = .5f), modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = LocalLook.current.card, color = scheme.surfaceVariant.copy(alpha = .5f), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Apple Music · experimental", fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Text(when {
@@ -64,7 +64,7 @@ internal fun PlaybackSourcesEditor(state: MusicState, onDismiss: () -> Unit,
                 state.appleAccount.error?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = scheme.onSurface) }
             }
         }
-        Surface(shape = PanelShape, color = scheme.surfaceVariant.copy(alpha = .5f), modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = LocalLook.current.card, color = scheme.surfaceVariant.copy(alpha = .5f), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("TIDAL · experimental", fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Text(if (state.tidalAccount.connected) "Signed in · checks matching recordings when you play"
@@ -78,7 +78,7 @@ internal fun PlaybackSourcesEditor(state: MusicState, onDismiss: () -> Unit,
             }
         }
         state.playbackSources.forEach { source ->
-            Surface(shape = PanelShape, color = scheme.surfaceVariant.copy(alpha = .5f), modifier = Modifier.fillMaxWidth()) {
+            Surface(shape = LocalLook.current.card, color = scheme.surfaceVariant.copy(alpha = .5f), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(source.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -132,8 +132,6 @@ internal fun PlaybackSourcesEditor(state: MusicState, onDismiss: () -> Unit,
         }
     }
 }
-
-private val PanelShape = RoundedCornerShape(14.dp)
 
 @Composable
 private fun FieldLabel(text: String) {
