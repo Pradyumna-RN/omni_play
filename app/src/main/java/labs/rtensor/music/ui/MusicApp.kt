@@ -943,8 +943,13 @@ private fun AnimatedContentTransitionScope<String>.screenTransition(from: String
         // The player grows out of the mini player at the bottom: a tall lift with a slight scale-up.
         to == "now" -> (slideInVertically(tween(300, easing = EmphasizedDecelerate)) { it / 2 } + scaleIn(tween(300, easing = EmphasizedDecelerate), initialScale = .92f) + fadeIn(tween(220, easing = EmphasizedDecelerate)) togetherWith
             fadeOut(tween(160))).using(null)
-        from == "now" -> (fadeIn(tween(ExitMs, easing = EmphasizedDecelerate)) togetherWith
-            slideOutVertically(tween(240, easing = EmphasizedAccelerate)) { it / 2 } + scaleOut(tween(240), targetScale = .94f) + fadeOut(tween(ExitMs))).apply { targetContentZIndex = -1f }.using(null)
+        // The player leaves as one opaque sheet: it slides down its full height and reveals the
+        // page underneath, which settles up a hair. No shrink and no crossfade, so the sheet never
+        // pulls off the edges while fading over the destination.
+        from == "now" -> (fadeIn(tween(220, easing = EmphasizedDecelerate)) +
+            slideInVertically(tween(300, easing = EmphasizedDecelerate)) { it / 40 } togetherWith
+            slideOutVertically(tween(300, easing = EmphasizedAccelerate)) { it })
+            .apply { targetContentZIndex = -1f }.using(null)
         from in tabs && to in tabs -> {
             val dir = if (tabs.indexOf(to) > tabs.indexOf(from)) 1 else -1
             (slideInHorizontally(tween(EnterMs, easing = EmphasizedDecelerate)) { w -> dir * w / 12 } + fadeIn(tween(200, 40)) togetherWith
@@ -2479,10 +2484,8 @@ private fun VideoSurface(player: Player, onToggleFullScreen: () -> Unit, onToggl
     Box(modifier.background(Color.Black)) {
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { ctx ->
-                androidx.media3.ui.PlayerView(ctx).apply {
-                    useController = false
+                (android.view.LayoutInflater.from(ctx).inflate(labs.rtensor.music.R.layout.view_video_texture, null) as androidx.media3.ui.PlayerView).apply {
                     setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM)
-                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     keepScreenOn = true
                 }
             },
@@ -2529,7 +2532,9 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
     position: Long, duration: Long, quality: Int, onQuality: (Int) -> Unit, onSeek: (Long) -> Unit,
     onExitFullScreen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
     reduced: Boolean) {
-    Dialog(onDismissRequest = onExitFullScreen, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    // Closing is owned outside the dialog so the system Back gesture can start the same fade.
+    var closing by remember { mutableStateOf(false) }
+    Dialog(onDismissRequest = { if (!closing) closing = true }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window
         DisposableEffect(dialogWindow, view) {
@@ -2556,10 +2561,22 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
         var seekDir by remember { mutableIntStateOf(0) }
         var seekTick by remember { mutableIntStateOf(0) }
         val seekAlpha = remember { Animatable(0f) }
+        // The picture is revealed from black on entry and dimmed back to black before the dialog
+        // leaves. The fade covers the surface's first frame and, more importantly, the rotation
+        // back to portrait, so the exit never shows a stretched or frozen frame.
+        var entered by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { entered = true }
+        val scrim by animateFloatAsState(if (closing) 1f else if (entered) 0f else 1f,
+            tween(if (closing) 160 else 220), label = "fullscreen scrim")
+        LaunchedEffect(closing) {
+            if (closing) {
+                delay(170)
+                onExitFullScreen()
+            }
+        }
         // The pointer detector is remembered once; read the live timeline through these.
         val livePosition by rememberUpdatedState(position)
         val liveDuration by rememberUpdatedState(duration)
-        val accent = LocalAccent.current
         // Controls stay while paused or while a menu/scrub is in progress; only playback lets them rest.
         LaunchedEffect(controls, playing, menu, scrub) {
             if (controls && playing && !menu && scrub == null) {
@@ -2578,10 +2595,8 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             androidx.compose.ui.viewinterop.AndroidView(
                 factory = { ctx ->
-                    androidx.media3.ui.PlayerView(ctx).apply {
-                        useController = false
+                    (android.view.LayoutInflater.from(ctx).inflate(labs.rtensor.music.R.layout.view_video_texture, null) as androidx.media3.ui.PlayerView).apply {
                         setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT)
-                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                         keepScreenOn = true
                     }
                 },
@@ -2618,7 +2633,7 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                         },
                         onDragEnd = {
                             when {
-                                pulled > 90.dp.toPx() -> onExitFullScreen()
+                                pulled > 90.dp.toPx() -> if (!closing) closing = true
                                 pulled < -40.dp.toPx() -> controls = true
                             }
                             pulled = 0f
@@ -2654,7 +2669,7 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                         .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .55f), Color.Transparent))))
                     Row(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 8.dp, top = 4.dp, end = 20.dp)
                         .fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        VideoControlButton("Exit full screen", reduced = reduced, onClick = onExitFullScreen) {
+                        VideoControlButton("Exit full screen", reduced = reduced, onClick = { if (!closing) closing = true }) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(26.dp), tint = Color.White)
                         }
                         Text(title, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -2720,7 +2735,7 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                                 Spacer(Modifier.width(6.dp))
                                 Text(if (quality <= 0) "Auto" else "${quality}p", color = Color.White, fontSize = 12.sp)
                             }
-                            VideoControlButton("Exit full screen", size = 52.dp, reduced = reduced, onClick = onExitFullScreen) {
+                            VideoControlButton("Exit full screen", size = 52.dp, reduced = reduced, onClick = { if (!closing) closing = true }) {
                                 Icon(Glyph.FullscreenExit, null, Modifier.size(26.dp), tint = Color.White)
                             }
                         }
@@ -2751,6 +2766,9 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                     }
                 }
             }
+            // The outgoing scrim: black, last in the stack so it covers chrome and picture, and
+            // pointer-transparent so nothing waits for the fade to finish.
+            if (scrim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim)))
         }
     }
 }
