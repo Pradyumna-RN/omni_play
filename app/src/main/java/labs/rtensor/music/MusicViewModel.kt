@@ -442,10 +442,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val revision = recommendationRevision
         val engine = mutable.value.recommendationEngine
         val filter = mutable.value.homeFilter
-        // The video source used to default to YouTube's Music category. That surface is small and
-        // repetitive on refresh, so the regular Home feed is the default; users can still pick Music.
+        // The video source defaults to YouTube's Music category. The regular Home feed (All) is one tap
+        // away in the chips; keep the original Music tab as the default entry point.
         val engineFilters = mutable.value.homeFilters
-        val musicTab = engine == RecommendationEngine.YOUTUBE_VIDEO && filter?.equals("music", ignoreCase = true) == true
+        val defaultMusic = engine == RecommendationEngine.YOUTUBE_VIDEO && filter == null && engineFilters.isEmpty() && mutable.value.feed.isEmpty()
+        val musicTab = engine == RecommendationEngine.YOUTUBE_VIDEO && (defaultMusic || filter?.equals("music", ignoreCase = true) == true)
+        if (defaultMusic) mutable.update { it.copy(homeFilter = "Music") }
         val request = ++feedRevision
         feedJob = viewModelScope.launch {
             mutable.update { it.copy(feedBusy = true, feedAppending = more, feedError = null) }
