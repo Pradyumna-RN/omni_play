@@ -134,6 +134,9 @@ data class MusicState(
     val autoplay: Boolean = true,
     val radioLoading: Boolean = false,
     val radioError: String? = null,
+    /** Seconds left on the auto-start of the next track (null = not pending). */
+    val nextAutoplayCountdown: Int = 0,
+    val nextAutoplayTitle: String = "",
     val trackHistory: Boolean = true,
     val explore: List<FeedSection> = emptyList(),
     val exploreBusy: Boolean = false,
@@ -235,6 +238,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var collectionJob: Job? = null
     private var exploreJob: Job? = null
     private var videoRowsJob: Job? = null
+    private var nextAutoplayJob: Job? = null
+    private var nextAutoplayTrackId: String? = null
     private var radio: RadioQueue? = null
     private var forYouJob: Job? = null
     private var mastersJob: Job? = null
@@ -248,6 +253,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
     /** A song chosen before the player connected; it starts as soon as the controller is ready. */
     private var pendingPlay: Pair<Track, List<Track>>? = null
+    private var resumePending: Pair<Track, List<Track>>? = null
+    private var resumePositionMs = 0L
+    private var resumeApplied = false
+    private var lastSavedRestoreMs = 0L
     private var reconnects = 0
     private var cleared = false
 
@@ -264,6 +273,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             syncPlayer(includeQueue = true)
             radio?.followCurrent()
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) maybeStartNextAutoplay()
             mutable.update { it.copy(error = null, errorDiagnostic = "") }
         }
         override fun onPlayerError(error: PlaybackException) {
@@ -292,6 +302,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         AudioPipeline.selectProcessing(library.processedAudio)
+        resumeFromSavedSession()
         viewModelScope.launch {
             AudioPipeline.state.collect { audio -> mutable.update { it.copy(audioProcessing = audio, routeLabel = currentRoute(audio)) } }
         }
@@ -412,6 +423,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         LibraryQueueEdits.reconcile(c, library::isRemoved, library.removedLocalUris + staleMasters, ::mediaItem)
         syncPlayer(includeQueue = true)
         mutable.update { it.copy(playerReady = true, error = it.error?.takeUnless { e -> e == PLAYER_STARTING }) }
+        resumePending?.let { (track, queue) ->
+            resumePending = null
+            start(track, queue, resumePositionMs)
+            // Return paused at the saved position; the user presses play to hear it again.
+            controller?.pause()
+        }
         pendingPlay?.let { (track, queue) -> pendingPlay = null; play(track, queue) }
     }
 
@@ -911,6 +928,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         c.setMediaItems(items, selectedIndex, startPositionMs)
         c.prepare()
         c.play()
+        persistLastPlay()
         // A single song starts radio from the selected recommendation provider.
         // Pass the seed explicitly: MediaController updates its current item asynchronously.
         if (ordered.size == 1) radio?.request(force = true, seedTrack = track)
@@ -919,6 +937,43 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private fun mediaItem(item: Track): MediaItem = labs.rtensor.music.playback.PlayableItems.build(item, route(item))
 
     fun retryRadio() { radio?.retry() }
+
+    /** A five-second window before autoplay may start the next track; playing it yourself dismisses it. */
+    fun cancelNextAutoplay() {
+        if (mutable.value.nextAutoplayTitle.isBlank()) return
+        nextAutoplayJob?.cancel(); nextAutoplayJob = null; nextAutoplayTrackId = null
+        controller?.pause()
+        mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "") }
+    }
+
+    fun playNextAutoplayNow() {
+        if (mutable.value.nextAutoplayTitle.isBlank()) return
+        nextAutoplayJob?.cancel(); nextAutoplayJob = null; nextAutoplayTrackId = null
+        mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "") }
+        controller?.prepare(); controller?.play()
+    }
+
+    private fun maybeStartNextAutoplay() {
+        val track = mutable.value.current ?: return
+        val generated = controller?.currentMediaItem?.mediaMetadata?.extras?.getString("music_radio_provider") != null
+        val engine = mutable.value.recommendationEngine
+        if (!mutable.value.autoplay || track.source != labs.rtensor.music.data.Source.YOUTUBE) return
+        if (!generated && engine != RecommendationEngine.YOUTUBE_VIDEO) return
+        nextAutoplayTrackId = track.id
+        nextAutoplayJob?.cancel()
+        controller?.playWhenReady = false
+        mutable.update { it.copy(nextAutoplayTitle = track.title, nextAutoplayCountdown = 5) }
+        nextAutoplayJob = viewModelScope.launch {
+            repeat(5) { remaining ->
+                kotlinx.coroutines.delay(1_000)
+                val current = mutable.value.current ?: return@launch
+                if (current.id != nextAutoplayTrackId || mutable.value.current == null) return@launch
+                mutable.update { it.copy(nextAutoplayCountdown = 5 - remaining - 1) }
+            }
+            if (mutable.value.current?.id == nextAutoplayTrackId) playNextAutoplayNow()
+        }
+    }
+
 
     /** Measure real listening time so history and recommendations reflect what was heard, not just tapped. */
     private fun trackListening(c: MediaController) {
@@ -932,6 +987,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (playing == null || !mutable.value.trackHistory || library.isRemoved(playing) || suppressedHistoryKey == key) return
         val active = listen ?: Triple(playing, System.currentTimeMillis(), 0L).also { listen = it }
         if (c.isPlaying) listen = active.copy(third = active.third + tick)
+        if (c.isPlaying && now - lastSavedRestoreMs >= 5_000) { lastSavedRestoreMs = now; persistLastPlay() }
     }
 
     private fun finishListen(final: Boolean = false) {
@@ -1055,6 +1111,37 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (history == mutable.value.history) return
         library.writeTracks("history", history)
         mutable.update { it.copy(history = history) }
+    }
+
+    private fun persistLastPlay() {
+        val current = mutable.value.current ?: return
+        val queue = mutable.value.queue
+        if (queue.isEmpty()) return
+        runCatching {
+            val queueJson = org.json.JSONArray()
+            queue.forEach { queueJson.put(it.json()) }
+            library.lastQueue = queueJson.toString()
+            library.lastTrack = current.json().toString()
+            library.lastPositionMs = controller?.currentPosition ?: mutablePosition.value
+        }
+    }
+
+    /** Restore the last thing that was playing so a cold start returns to it, paused. */
+    private fun resumeFromSavedSession() {
+        if (resumeApplied) return
+        if (library.lastTrack.isBlank()) { resumeApplied = true; return }
+        runCatching {
+            val track = Track.fromJson(org.json.JSONObject(library.lastTrack))
+            val queue = runCatching {
+                org.json.JSONArray(library.lastQueue.ifBlank { "[]" }).let { array ->
+                    (0 until array.length()).map { Track.fromJson(array.getJSONObject(it)) }
+                }
+            }.getOrDefault(listOf(track))
+            resumePending = track to queue
+            resumePositionMs = library.lastPositionMs
+            resumeApplied = true
+            mutable.update { it.copy(current = track, queue = queue, queueIndex = queue.indexOfFirst { it.libraryKey() == track.libraryKey() }.coerceAtLeast(0), positionMs = resumePositionMs, durationMs = track.durationMs) }
+        }.onFailure { resumeApplied = true }
     }
 
     fun importLocal(uri: Uri) {

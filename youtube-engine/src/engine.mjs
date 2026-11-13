@@ -54,7 +54,7 @@ const nativeFetch = async (input, init = {}) => {
   return response;
 };
 let homeFilters = [], activeHomeFilter = null;
-let tubePromise, homeFeed, feedRequest = 0, videoFeed, videoFeedRequest = 0, playerPromise, playerScript = '', webConfigPromise, challengePromise, challengeExpires = 0, dataSyncId = '', accountProfilePromise;
+let tubePromise, homeFeed, feedRequest = 0, videoFeed, videoFeedRequest = 0, playerPromise, playerScript = '', webConfigPromise, challengePromise, challengeExpires = 0, dataSyncId = '', accountProfilePromise, videoMusicOnly = false;
 let contentBoundGvs = { YTMUSIC: false, WEB: false };
 // The last path confirmed by native playback, never a speculative/preloaded URL.
 let preferredPath = null;
@@ -592,7 +592,10 @@ globalThis.musicCall = async (id, method, args) => {
         }
         const request = ++videoFeedRequest;
         let page, filters = [], selected = null;
-        if (args.more && videoFeed?.has_continuation) page = await videoFeed.getContinuation();
+        if (args.more && videoFeed?.has_continuation) {
+          page = await videoFeed.getContinuation();
+          selected = videoMusicOnly ? 'Music' : null;
+        }
         else {
           page = await api.getHomeFeed(); filters = page.filters || []; selected = args.filter || null;
           if (selected) {
@@ -600,17 +603,18 @@ globalThis.musicCall = async (id, method, args) => {
             // chip case-insensitively; if it is gone, show the unfiltered Home instead of failing
             // the whole feed when the Music tab asks for its category.
             const match = filters.find(value => String(value).trim().toLowerCase() === String(selected).trim().toLowerCase()) || null;
-            if (!match) selected = null;
+            if (!match) { selected = null; videoMusicOnly = false; }
             else {
               selected = match;
-              try { page = await page.applyFilter(selected); }
-              catch { selected = null; page = await api.getHomeFeed(); filters = page.filters || []; }
+              try { page = await page.applyFilter(selected); videoMusicOnly = String(selected).toLowerCase() === 'music'; }
+              catch { selected = null; videoMusicOnly = false; page = await api.getHomeFeed(); filters = page.filters || []; }
             }
-          }
+          } else videoMusicOnly = false;
         }
         if (!standalone && request === videoFeedRequest) { advanceHomeCursor(videoCursors, page, !!args.more); videoFeed = page; }
         const signedIn = !!api.session.logged_in;
-        result = { sections: videoSections(page), hasMore: !standalone && !!page.has_continuation, signedIn, filters, selectedFilter: selected,
+        const musicOnly = videoMusicOnly && (!standalone || String(args.filter || '').toLowerCase() === 'music');
+        result = { sections: videoSections(page, musicOnly), hasMore: !standalone && !!page.has_continuation, signedIn, filters, selectedFilter: selected,
           personalized: signedIn && lastMusicLoggedOut !== true }; break;
       }
       case 'home': {

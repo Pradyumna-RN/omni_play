@@ -471,6 +471,7 @@ fun MusicApp(
     onHomeFilter: (String?) -> Unit = {},
     onBrowseNavigation: (FeedEntry, Boolean) -> Unit = { entry, _ -> onBrowse(entry) },
     onCollectionBack: () -> Boolean = { false },
+    onPlayNext: () -> Unit = {}, onCancelNext: () -> Unit = {},
 ) {
     val startPage = if (initialPage == "saved") "library" else initialPage
     var page by rememberSaveable { mutableStateOf(startPage) }
@@ -768,7 +769,8 @@ fun MusicApp(
                         NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering, ::goBack, cover,
                             onLyrics = onLyrics, player = player, onVideoPlayback = onVideoPlayback, onVideoQuality = onVideoQuality,
                             onReturnFromFullScreen = { playerReturning = true },
-                            lift = playerLift)
+                            lift = playerLift,
+                            onPlayNext = onPlayNext, onCancelNext = onCancelNext)
                     }
                 }
             }
@@ -2326,7 +2328,8 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics? = { null }, player: Player? = null, onVideoPlayback: (Boolean) -> Unit = {},
     onVideoQuality: (Int) -> Unit = {},
     onReturnFromFullScreen: () -> Unit = {},
-    lift: androidx.compose.runtime.MutableFloatState) {
+    lift: androidx.compose.runtime.MutableFloatState,
+    onPlayNext: () -> Unit = {}, onCancelNext: () -> Unit = {}) {
     val track = state.loadingTrack ?: state.current
     if (track == null) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { Text("Choose a recording to start listening.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -2371,6 +2374,13 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
         // controls away and shows what plays next. Every look scrolls as one page: nothing is
         // pinned, so the whole player moves out of the way instead of the list sliding under it.
         val playerTail: @Composable () -> Unit = {
+                    if (state.nextAutoplayCountdown > 0) {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Playing next in ${state.nextAutoplayCountdown}s", Modifier.weight(1f), fontSize = 14.sp, lineHeight = 18.sp, color = scheme.onSurface)
+                            TextButton(onClick = onPlayNext, shape = ButtonShape) { Text("Play") }
+                            TextButton(onClick = onCancelNext, shape = ButtonShape) { Text("Cancel") }
+                        }
+                    }
                     RouteLabel(state.routeLabel)
                     if (showsAudioComparison(state)) {
                         when (look.choice) {
@@ -2681,15 +2691,17 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                 }
                 .pointerInput(Unit) {
                     var pulled = 0f
+                    var dragStartY = 0f
                     detectVerticalDragGestures(
-                        onDragStart = { pulled = 0f },
+                        onDragStart = { pulled = 0f; dragStartY = it.y },
                         onVerticalDrag = { change, amount ->
                             change.consume()
                             pulled += amount
                         },
                         onDragEnd = {
                             when {
-                                pulled > 90.dp.toPx() -> if (!closing) closing = true
+                                // The status bar region belongs to the system: a drag from it must not dismiss full screen.
+                                pulled > 90.dp.toPx() && dragStartY > 56.dp.toPx() && !closing -> closing = true
                                 pulled < -40.dp.toPx() -> controls = true
                             }
                             pulled = 0f

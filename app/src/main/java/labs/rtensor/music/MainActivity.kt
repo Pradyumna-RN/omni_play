@@ -178,6 +178,7 @@ class MainActivity : ComponentActivity() {
                 onRenameSpotifyAccount = model::renameSpotifyAccount,
                 onDefaultSpotifyAccount = model::setDefaultSpotifyAccount,
                 onMoreCollection = model::moreCollection,
+                onPlayNext = model::playNextAutoplayNow, onCancelNext = model::cancelNextAutoplay,
                 onRemovePlay = model::removePlay, onRefreshForYou = model::refreshForYou,
             )
         }

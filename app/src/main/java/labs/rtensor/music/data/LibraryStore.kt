@@ -93,6 +93,16 @@ class LibraryStore(context: Context) {
     var videoQuality: Int
         get() = prefs.getInt("video_quality", 0)
         set(value) { prefs.edit().putInt("video_quality", value.coerceAtLeast(0)).apply() }
+    /** What was playing when the app last closed, so reopening returns you to that recording. */
+    var lastQueue: String
+        get() = prefs.getString("last_queue", "") ?: ""
+        set(value) { prefs.edit().putString("last_queue", value).apply() }
+    var lastTrack: String
+        get() = prefs.getString("last_track", "") ?: ""
+        set(value) { prefs.edit().putString("last_track", value).apply() }
+    var lastPositionMs: Long
+        get() = prefs.getLong("last_position_ms", 0L)
+        set(value) { prefs.edit().putLong("last_position_ms", value.coerceAtLeast(0)).apply() }
 
     companion object {
         /** The phone's latest Home recommendations, so the car can show them without the UI. */

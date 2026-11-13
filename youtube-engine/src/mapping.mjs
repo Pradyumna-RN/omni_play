@@ -120,20 +120,31 @@ export function playlistEntry(node) {
   if (!title) return null;
   return { id: `yt:${id}`, title, subtitle: channel, artist: channel, artwork, kind: 'playlist', browseId, videoId: '', durationMs: 0 };
 }
-/** The YouTube (videos) home feed, kept in the provider's order; videos and playlists. */
-export function videoSections(feed) {
+/** YouTube Music only: a playable item whose type is ATV/OMV. UGC and podcasts are filtered out. */
+export function isOfficialMusicVideo(node) {
+  const type = videoType(node);
+  if (/^MUSIC_VIDEO_TYPE_(ATV|OMV)/.test(type)) return true;
+  return isMusic(node);
+}
+/** The YouTube (videos) home feed, kept in the provider's order; videos only. */
+export function videoSections(feed, musicOnly = false) {
   const shelves = feed.shelves || [];
   const inShelves = new Set();
   const sections = [];
   for (const shelf of shelves) {
     const contents = shelf.contents || [];
-    const videos = contents.map(node => { inShelves.add(node); return videoEntry(node); }).filter(Boolean);
+    const videos = contents.map(node => {
+      inShelves.add(node);
+      if (musicOnly && !isOfficialMusicVideo(node)) return null;
+      return videoEntry(node);
+    }).filter(Boolean);
     const playlists = contents.map(playlistEntry).filter(Boolean);
     const title = text(shelf.title?.toString?.()) || 'More on YouTube';
     if (videos.length) sections.push({ title, items: videos });
     if (playlists.length) sections.push({ title, items: playlists });
   }
-  const loose = (feed.videos || []).filter(node => !inShelves.has(node)).map(videoEntry).filter(Boolean);
+  const loose = (feed.videos || []).filter(node => !inShelves.has(node))
+    .filter(node => !musicOnly || isOfficialMusicVideo(node)).map(videoEntry).filter(Boolean);
   if (loose.length) sections.unshift({ title: 'From YouTube', items: loose });
   return sections;
 }
