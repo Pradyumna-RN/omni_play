@@ -237,7 +237,12 @@ function mediaHeaders(api, client) {
 async function streamFromInfo(api, id, client, info, tokens, requiredFormat, video) {
   if (info.playability_status?.status !== 'OK') throw playerFailure(client, info);
   if (info.basic_info?.is_live) throw failure('LIVE_UNSUPPORTED', 'Live recordings are not supported in this build.', `${client}: live stream`);
-  const formats = (info.streaming_data?.adaptive_formats || []).filter(f => (video ? f.has_audio && f.has_video : f.has_audio && !f.has_video) && !f.is_drm && !f.drm_families?.length && !f.is_live && (f.url || f.signature_cipher || f.cipher));
+  // A video picture comes with its sound from YouTube's progressive (muxed) formats;
+  // adaptive_formats holds video-only and audio-only streams. Some clients expose the
+  // muxed pair in either list, so video looks at both.
+  const progressive = info.streaming_data?.formats || [];
+  const adaptive = info.streaming_data?.adaptive_formats || [];
+  const formats = (video ? [...progressive, ...adaptive] : adaptive).filter(f => (video ? f.has_audio && f.has_video : f.has_audio && !f.has_video) && !f.is_drm && !f.drm_families?.length && !f.is_live && (f.url || f.signature_cipher || f.cipher));
   if (!formats.length) {
     const sabr = !!info.streaming_data?.server_abr_streaming_url;
     throw failure(sabr && !video ? 'SABR_UNSUPPORTED' : video ? 'NO_VIDEO' : 'NO_AUDIO', video ? 'YouTube did not provide a video stream for this recording.' : sabr ? 'YouTube returned SABR-only audio. This build cannot play that transport yet.' : 'YouTube did not provide an audio stream for this recording.', `${client}: ${!formats.length ? (video ? 'NO_VIDEO_FORMATS' : sabr ? 'SABR_ONLY' : 'NO_AUDIO_FORMATS') : ''}`);
@@ -245,7 +250,11 @@ async function streamFromInfo(api, id, client, info, tokens, requiredFormat, vid
   const compatible = requiredFormat ? formats.filter(f => Number(f.itag) === requiredFormat.formatId) : formats;
   if (!compatible.length) throw failure('FORMAT_UNAVAILABLE', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio format`);
   let lastError;
-  for (const format of [...compatible].sort((a, b) => Number(b.mime_type?.startsWith('audio/mp4')) - Number(a.mime_type?.startsWith('audio/mp4')) || b.bitrate - a.bitrate).slice(0, 2)) {
+  const ranked = video
+    ? (a, b) => Number(b.mime_type?.startsWith('video/mp4')) - Number(a.mime_type?.startsWith('video/mp4'))
+      || (b.height || 0) - (a.height || 0) || b.bitrate - a.bitrate
+    : (a, b) => Number(b.mime_type?.startsWith('audio/mp4')) - Number(a.mime_type?.startsWith('audio/mp4')) || b.bitrate - a.bitrate;
+  for (const format of [...compatible].sort(ranked).slice(0, video ? 4 : 2)) {
     try {
       const needsPlayer = format.signature_cipher || format.cipher || /[?&]n=/.test(format.url || '');
       if (needsPlayer) {
@@ -430,7 +439,7 @@ async function resolve(api, id, forceProof = false, rejectedPaths = [], required
   for (const stage of stages) {
     if (errors.length && hopeless()) break;
     // Attestation only helps when YouTube asked for it (or withheld audio from the plain request).
-    if (!forceProof && stage[0]?.[1] && errors.length && !errors.some(e => ['VERIFICATION_REQUIRED', 'NO_AUDIO', 'FORMAT_UNAVAILABLE'].includes(e.code))) break;
+    if (!forceProof && stage[0]?.[1] && errors.length && !errors.some(e => ['VERIFICATION_REQUIRED', 'NO_AUDIO', 'NO_VIDEO', 'FORMAT_UNAVAILABLE'].includes(e.code))) break;
     const found = await tryAll(stage);
     if (found) return found.stream;
   }
