@@ -25,6 +25,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -2337,6 +2338,8 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                             VideoSurface(player!!,
                                 onToggleFullScreen = { videoFullScreen = true },
                                 onToggleVideo = onVideoPlayback,
+                                onMinimize = onMinimize,
+                                reduced = reduced,
                                 Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(look.card))
                         } else {
                             Box(Modifier.width(coverSize)) {
@@ -2436,17 +2439,27 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
         }
         // A full-screen black layer above everything with just the video. The back button exits.
         if (videoFullScreen && state.videoPlayback && player != null && state.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO) {
-            FullScreenVideo(player, onExitFullScreen = { videoFullScreen = false }, onToggleVideo = onVideoPlayback)
+            FullScreenVideo(player,
+                            onExitFullScreen = { videoFullScreen = false },
+                            onToggle = onToggle, onNext = onNext, onPrevious = onPrevious,
+                            playing = playing, reduced = reduced, onToggleVideo = onVideoPlayback)
         }
     }
     }
     }
 }
 
-/** The video for the YouTube source: PlayerView in the cover position with its own full-screen and audio-only arrows. */
+/** The video for the YouTube source: PlayerView in the cover position with its own full-screen and audio-only arrows.
+ *  A downward drag here minimizes the player the same way the cover deck does it. */
 @Composable
-private fun VideoSurface(player: Player, onToggleFullScreen: () -> Unit, onToggleVideo: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.background(Color.Black)) {
+private fun VideoSurface(player: Player, onToggleFullScreen: () -> Unit, onToggleVideo: (Boolean) -> Unit, onMinimize: () -> Unit,
+    reduced: Boolean, modifier: Modifier = Modifier) {
+    // A downward fling dismisses the player, the same swipe-down the cover uses.
+    Box(modifier.background(Color.Black).pointerInput(Unit) {
+        detectVerticalDragGestures { _, dragAmount ->
+            if (dragAmount > 140f) onMinimize()
+        }
+    }) {
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { ctx ->
                 androidx.media3.ui.PlayerView(ctx).apply {
@@ -2474,9 +2487,10 @@ private fun VideoSurface(player: Player, onToggleFullScreen: () -> Unit, onToggl
     }
 }
 
-/** Full-screen video with only one exit arrow; the back button also exits. */
+/** Full-screen video: video-only chrome — transport minus anything else; the back button exits. */
 @Composable
-private fun FullScreenVideo(player: Player, onExitFullScreen: () -> Unit, onToggleVideo: (Boolean) -> Unit) {
+private fun FullScreenVideo(player: Player, onExitFullScreen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
+    playing: Boolean, reduced: Boolean, onToggleVideo: (Boolean) -> Unit) {
     BackHandler(enabled = true) { onExitFullScreen() }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         androidx.compose.ui.viewinterop.AndroidView(
@@ -2491,6 +2505,18 @@ private fun FullScreenVideo(player: Player, onExitFullScreen: () -> Unit, onTogg
             update = { it.player = player },
             modifier = Modifier.fillMaxSize(),
         )
+        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(32.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onPrevious, modifier = Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = .5f)).semantics { contentDescription = "Previous" }) {
+                Icon(Glyph.Previous, null, Modifier.size(30.dp), tint = Color.White)
+            }
+            IconButton(onClick = onToggle, modifier = Modifier.size(84.dp).clip(CircleShape).background(LocalAccent.current.accent).semantics { contentDescription = if (playing) "Pause" else "Play" }) {
+                Icon(if (playing) Glyph.Pause else Icons.Outlined.PlayArrow, null, Modifier.size(40.dp), tint = LocalAccent.current.onAccent)
+            }
+            IconButton(onClick = onNext, modifier = Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = .5f)).semantics { contentDescription = "Next" }) {
+                Icon(Glyph.Next, null, Modifier.size(30.dp), tint = Color.White)
+            }
+        }
         Row(Modifier.align(Alignment.TopEnd).padding(8.dp).statusBarsPadding(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             IconButton(onClick = { onToggleVideo(false); onExitFullScreen() },
                 modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f))

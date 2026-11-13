@@ -5,9 +5,6 @@ import org.json.JSONObject
 
 class YouTubeSource(context: Context) {
     val runtime = YouTubeRuntime.get(context)
-    /** An adaptive (MPEG-DASH) presentation of one recording: one MPD file with video + blocked audio segments. */
-    data class VideoStream(val manifest: String, val mimeType: String?, val headers: Map<String, String>,
-        val contentLength: Long, val playbackPath: String)
     suspend fun metadata(track: Track) {
         if (track.source == Source.YOUTUBE) runtime.call("metadata", JSONObject().put("videoId", track.id.removePrefix("yt:")))
     }
@@ -82,18 +79,21 @@ class YouTubeSource(context: Context) {
         )
     }
 
-    /** The adaptive manifest for the recording, used by the video source's video layer. */
-    suspend fun resolveVideo(track: Track, forceProof: Boolean = false, rejectedPaths: Collection<String> = emptyList()): VideoStream {
+    /** The muxed video stream for the recording, resolved on the same ladder the audio path uses. */
+    suspend fun resolveVideo(track: Track, forceProof: Boolean = false, background: Boolean = false, rejectedPaths: Collection<String> = emptyList(), requiredFormat: ResolvedAudio? = null): ResolvedAudio {
+        if (track.source == Source.LOCAL) return resolve(track, forceProof, background, rejectedPaths, requiredFormat)
         val canonical = YouTubeLink.normalize(track.url)?.takeIf { it.contains("/watch?v=") }
             ?: throw SourceException("LINK", "Choose a valid YouTube recording.")
-        val json = runtime.call("resolveVideo", JSONObject().put("videoId", canonical.substringAfter("?v=")).put("forceProof", forceProof).put("rejectedPaths", org.json.JSONArray(rejectedPaths)))
+        val format = requiredFormat?.let { JSONObject().put("formatId", it.formatId).put("mimeType", it.mimeType).put("contentLength", it.contentLength) }
+        val json = runtime.call("resolveVideo", JSONObject().put("videoId", canonical.substringAfter("?v=")).put("forceProof", forceProof).put("background", background).put("rejectedPaths", org.json.JSONArray(rejectedPaths)).put("requiredFormat", format))
         val headers = json.optJSONObject("headers") ?: JSONObject()
-        return VideoStream(
-            json.getString("manifest"),
-            json.optString("mimeType"),
+        return ResolvedAudio(
+            json.getString("url"),
+            json.optString("mimeType").takeIf { it.isNotBlank() && it != "null" },
             headers.keys().asSequence().associateWith { headers.getString(it) },
             json.optLong("contentLength", 0),
             json.optString("playbackPath"),
+            json.optInt("formatId"),
         )
     }
 

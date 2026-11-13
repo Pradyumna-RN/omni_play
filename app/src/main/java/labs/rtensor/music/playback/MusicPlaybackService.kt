@@ -58,6 +58,9 @@ class MusicPlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         setMediaNotificationProvider(PlayerNotification(this))
+        val videoLibrary = labs.rtensor.music.data.LibraryStore(this)
+        val videoEnabled = { videoLibrary.videoPlayback &&
+            videoLibrary.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO }
         val youtube = YouTubeSource(this)
         val spotifyMatches = labs.rtensor.music.spotify.SpotifyTrackMatcher.get(this)
         val http = PlaybackDataSource.httpFactory()
@@ -71,10 +74,11 @@ class MusicPlaybackService : MediaLibraryService() {
                 val now = android.os.SystemClock.elapsedRealtime()
                 val cached = resolvedStreams[cacheKey]?.takeIf { (required == null || (it.audio.formatId == required.formatId && it.audio.mimeType == required.mimeType && it.audio.contentLength == required.contentLength)) && it.audio.playbackPath !in paths.rejected(cacheKey) && now - it.createdAt < 600_000 && (Uri.parse(it.audio.url).getQueryParameter("expire")?.toLongOrNull()?.let { expiry -> expiry * 1000 - System.currentTimeMillis() > 60_000 } ?: true) }
                 val audio = cached?.audio ?: try {
-                    runBlocking { youtube.resolve(Track(catalogueUrl, "", "", catalogueUrl), rejectedPaths = paths.rejected(cacheKey), requiredFormat = required) }.also {
+                    runBlocking { (if (videoEnabled()) youtube.resolveVideo(Track(catalogueUrl, "", "", catalogueUrl), rejectedPaths = paths.rejected(cacheKey), requiredFormat = required)
+                            else youtube.resolve(Track(catalogueUrl, "", "", catalogueUrl), rejectedPaths = paths.rejected(cacheKey), requiredFormat = required)) }.also {
                         resolvedStreams[cacheKey] = CachedAudio(it, now)
                     }
-                } catch (e: Exception) { throw IOException("YouTube audio resolution failed", e) }
+                } catch (e: Exception) { throw IOException("YouTube playback resolution failed", e) }
                 if (required != null && (audio.formatId != required.formatId || audio.mimeType != required.mimeType || audio.contentLength != required.contentLength))
                     throw IOException("The audio representation changed during a seek")
                 paths.record(cacheKey, audio.playbackPath)
@@ -122,15 +126,10 @@ class MusicPlaybackService : MediaLibraryService() {
                     .build()
         }
         // The YouTube source plays video by default; the in-player toggle can make it audio-only.
-        val videoLibrary = labs.rtensor.music.data.LibraryStore(this)
         val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(ProviderMediaSourceFactory(DefaultMediaSourceFactory(cachedData), remoteFactory, sources,
                 offline = labs.rtensor.music.data.Downloads.get(this)::offlineUri, local = DefaultMediaSourceFactory(this),
-                resolveCatalogue = spotifyMatches::resolve,
-                // Only the YouTube videos source loads the video presentation; the Music source stays audio-only.
-                wantVideo = { videoLibrary.videoPlayback &&
-                    videoLibrary.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO },
-                resolveVideo = youtube::resolveVideo))
+                resolveCatalogue = spotifyMatches::resolve))
             // A deeper forward buffer (as in open-source YouTube Music players) rides out
             // slow media-server ranges; 50 s of audio is well under 1 MB.
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 50_000, 750, 2_000)
