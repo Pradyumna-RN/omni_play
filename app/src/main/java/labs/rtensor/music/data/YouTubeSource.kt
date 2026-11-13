@@ -14,7 +14,7 @@ class YouTubeSource(context: Context) {
      */
     suspend fun reportPlay(track: Track): Boolean {
         val videoId = track.id.removePrefix("yt:").takeIf { track.source == Source.YOUTUBE && it.matches(Regex("[A-Za-z0-9_-]{11}")) } ?: return false
-        return runtime.call("report-play", JSONObject().put("videoId", videoId)).optBoolean("reported")
+        return runtime.call("report-play", JSONObject().put("videoId", videoId).put("durationMs", track.durationMs)).optBoolean("reported")
     }
     suspend fun suggestions(query: String, videos: Boolean = false): List<SearchSuggestion> {
         val data = runtime.call("suggestions", JSONObject().put("query", query).put("videos", videos)).getJSONArray("suggestions")

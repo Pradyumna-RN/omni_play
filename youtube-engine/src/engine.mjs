@@ -555,16 +555,31 @@ globalThis.musicCall = async (id, method, args) => {
         result = emitMetadata(args.videoId, info); break;
       }
       case 'report-play': {
-        // Write the recording into the listener's own YouTube history, the way its music client
-        // does after a song plays. Without this the account's Home feed never learns from what is
-        // played here, so it keeps returning the same recommendations however often it refreshes.
+        // Write the recording into the listener's own account on both surfaces, the same signal
+        // the official clients send: the regular YouTube watch sink, and YouTube Music's sink.
+        // A skipped stat still doesn't count here (the caller owns that decision); failure on
+        // one sink must not prevent the other from recording.
         if (!/^[A-Za-z0-9_-]{11}$/.test(args.videoId)) throw failure('LINK', 'Choose a valid YouTube recording.');
-        if (!api.session.logged_in) { result = { reported: false, signedIn: false }; break; }
-        let info;
-        try { info = await api.music.getInfo(args.videoId); }
-        catch { info = await api.getInfo(args.videoId, { client: 'WEB' }); }
-        await info.addToWatchHistory();
-        result = { reported: true, signedIn: true }; break;
+        if (!api.session.logged_in) { result = { reported: false, signedIn: false, sinks: [] }; break; }
+        const duration = Math.max(0, Number(args.durationMs) || 0) / 1000;
+        const sinks = [];
+        const report = async (label, run) => {
+          try { await run(); sinks.push(label); }
+          catch (error) { sinks.push(`${label}:error`); emit('history-error', { sink: label, reason: safeError(error).diagnostic || safeError(error).code || 'unknown' }); }
+        };
+        await report('youtube', async () => {
+          const info = await api.getInfo(args.videoId, { client: 'WEB' });
+          await info.addToWatchHistory();
+          if (duration > 0 && typeof info.updateWatchTime === 'function') await info.updateWatchTime(duration);
+        });
+        await report('ytmusic', async () => {
+          const info = await api.music.getInfo(args.videoId);
+          await info.addToWatchHistory();
+          if (duration > 0 && typeof info.updateWatchTime === 'function') {
+            await info.updateWatchTime(duration, Constants.CLIENTS.YTMUSIC.NAME, Constants.CLIENTS.YTMUSIC.VERSION, 'https://music.');
+          }
+        });
+        result = { reported: sinks.some(s => s === 'youtube' || s === 'ytmusic'), signedIn: true, sinks }; break;
       }
       case 'verify-session': result = await accountProfile(api); break;
       case 'home-videos': {
