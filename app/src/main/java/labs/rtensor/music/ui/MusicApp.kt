@@ -2126,13 +2126,14 @@ private fun DownloadsList(state: MusicState, onPlay: (Track, List<Track>) -> Uni
 @Composable
 private fun SmartDownloadsSection(state: MusicState, onSmartDownloads: (Boolean) -> Unit, onSmartDownloadsRange: (Int) -> Unit) {
     CardDivider()
-    SettingItem("Smart downloads", "A rotating pick of favourites and recommendations, ready offline",
-        Glyph.Download, onClick = { onSmartDownloads(!state.smartDownloads) }) {
+    // A single line: the switch is the control, and the description it used to carry only made
+    // the row tall enough to push the cap slider down the page.
+    SettingItem("Smart downloads", icon = Glyph.Download, onClick = { onSmartDownloads(!state.smartDownloads) }, slim = true) {
         Switch(checked = state.smartDownloads, onCheckedChange = onSmartDownloads,
             modifier = Modifier.semantics { contentDescription = "Smart downloads" })
     }
     if (state.smartDownloads) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
             // One scoop, the cap: the whole line is shorter and the control is thin.
             val pick = remember(state.smartDownloadsMax) { mutableStateOf(state.smartDownloadsMax.toFloat()) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -4001,9 +4002,10 @@ private fun CardDivider(start: Dp = 66.dp) {
 /** A 56dp-minimum list row. [expanded] turns the chevron to show an inline panel is open. */
 @Composable
 private fun SettingItem(title: String, detail: String? = null, icon: ImageVector? = null, onClick: (() -> Unit)? = null,
-    expanded: Boolean? = null, trailing: (@Composable () -> Unit)? = null) {
+    expanded: Boolean? = null, slim: Boolean = false, trailing: (@Composable () -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = if (slim) 44.dp else 56.dp).padding(horizontal = 16.dp, vertical = if (slim) 4.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { IconTile(icon); Spacer(Modifier.width(14.dp)) }
