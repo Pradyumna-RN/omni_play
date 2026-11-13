@@ -558,8 +558,9 @@ fun MusicApp(
     LaunchedEffect(playerReturning) {
         if (!playerReturning) return@LaunchedEffect
         playerHandoff.snapTo(1f)
-        playerReturning = false
+        delay(32)
         playerHandoff.animateTo(0f, tween(if (reduced) 0 else 220, easing = EmphasizedDecelerate))
+        playerReturning = false
     }
     CompositionLocalProvider(LocalReducedMotion provides reduced, LocalPlayerTones provides tones,
         LocalHomeFilterSelect provides onHomeFilter, LocalPlaySongs provides ::play,
