@@ -92,8 +92,13 @@ private class ProviderMediaSource(private var item: MediaItem, private val track
                 val matched = if (selected == null && local == null && labs.rtensor.music.spotify.SpotifyTrackMatcher.pending(track)) resolveCatalogue(track) else track
                 // Above 720p the picture only exists as two adaptive streams. Resolve the pair
                 // here, off the main thread, and fall back to the muxed path if it fails.
-                val pair = if (selected == null && local == null && hd(track))
-                    runCatching { resolveHd(track, maxHd()) }.getOrNull() else null
+                val pair = if (selected == null && local == null && hd(track)) {
+                    val hd = runCatching { resolveHd(track, maxHd()) }
+                    hd.exceptionOrNull()?.let { error ->
+                        android.util.Log.w("HUM_HD", "HD video pair unavailable for ${track.url}; falling back to muxed transport", error)
+                    }
+                    hd.getOrNull()
+                } else null
                 handler.post {
                     if (released || generation != activeGeneration) return@post
                     try {

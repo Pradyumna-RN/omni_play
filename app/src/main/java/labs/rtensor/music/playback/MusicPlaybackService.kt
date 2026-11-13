@@ -125,6 +125,7 @@ class MusicPlaybackService : MediaLibraryService() {
             DefaultMediaSourceFactory(hdData(stream)).createMediaSource(item.buildUpon()
                 .setMediaId(id).setUri(stream.url).setMimeType(stream.mimeType).setCustomCacheKey(null).build())
         val mergeHd: (MediaItem, ResolvedAudio, ResolvedAudio) -> MediaSource = { item, video, audio ->
+            android.util.Log.i("HUM_HD", "Video pair: v itag=${video.formatId} ${video.mimeType} clen=${video.contentLength}; a itag=${audio.formatId} ${audio.mimeType}")
             MergingMediaSource(hdSource(item, video, item.mediaId + ":hdv"), hdSource(item, audio, item.mediaId + ":hda"))
         }
         // Account-server authorization is never attached to a returned CDN URL.
