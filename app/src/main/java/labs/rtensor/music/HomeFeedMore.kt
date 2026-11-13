@@ -28,6 +28,27 @@ internal suspend fun loadMoreHomeFeed(state: MusicState, maxPages: Int = HOME_MO
     var hasMore = state.feedHasMore
     val musicFeed = state.recommendationEngine != labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO ||
         state.homeFilter?.equals("music", ignoreCase = true) == true
+    // The video source is a flat list rather than curated shelves. It only drops items it already
+    // shows, so a continuation page can add its videos indefinitely; we do not apply the music
+    // feed's shelf merging or already-heard filtering.
+    val videoFeed = state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO &&
+        state.homeFilter?.equals("music", ignoreCase = true) != true
+    val accumulated = mutableListOf<FeedSection>()
+    if (videoFeed) {
+        repeat(8) {
+            val page = next()
+            hasMore = page.hasMore
+            val additions = mutableListOf<FeedSection>()
+            for (section in page.sections) {
+                val kept = section.items.filter { it.videoId.isNotBlank() && entryKeys.add("${it.kind}:${it.id}") }
+                if (kept.isNotEmpty()) additions += section.copy(items = kept)
+            }
+            accumulated += additions
+            if (additions.isNotEmpty()) return HomeFeedMore(feedSongs(additions, music = false), page.hasMore, additions)
+            if (!page.hasMore) return HomeFeedMore(emptyList(), false, accumulated)
+        }
+        return HomeFeedMore(emptyList(), hasMore, accumulated)
+    }
     repeat(maxPages) {
         val page = next()
         hasMore = page.hasMore
