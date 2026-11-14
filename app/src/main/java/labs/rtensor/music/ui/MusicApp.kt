@@ -472,6 +472,7 @@ fun MusicApp(
     onBrowseNavigation: (FeedEntry, Boolean) -> Unit = { entry, _ -> onBrowse(entry) },
     onCollectionBack: () -> Boolean = { false },
     onPlayNext: () -> Unit = {}, onCancelNext: () -> Unit = {},
+    onFullScreen: (Boolean) -> Unit = {},
 ) {
     val startPage = if (initialPage == "saved") "library" else initialPage
     var page by rememberSaveable { mutableStateOf(startPage) }
@@ -770,7 +771,8 @@ fun MusicApp(
                             onLyrics = onLyrics, player = player, onVideoPlayback = onVideoPlayback, onVideoQuality = onVideoQuality,
                             onReturnFromFullScreen = { playerReturning = true },
                             lift = playerLift,
-                            onPlayNext = onPlayNext, onCancelNext = onCancelNext)
+                            onPlayNext = onPlayNext, onCancelNext = onCancelNext,
+                            onFullScreen = onFullScreen)
                     }
                 }
             }
@@ -2340,7 +2342,8 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     onVideoQuality: (Int) -> Unit = {},
     onReturnFromFullScreen: () -> Unit = {},
     lift: androidx.compose.runtime.MutableFloatState,
-    onPlayNext: () -> Unit = {}, onCancelNext: () -> Unit = {}) {
+    onPlayNext: () -> Unit = {}, onCancelNext: () -> Unit = {},
+    onFullScreen: (Boolean) -> Unit = {}) {
     val track = state.loadingTrack ?: state.current
     if (track == null) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { Text("Choose a recording to start listening.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -2366,6 +2369,7 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
         else -> Modifier.background(scheme.background)
     }
     var videoFullScreen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(videoFullScreen) { onFullScreen(videoFullScreen) }
     // The cover tone for the contents: Apple's tint on Apple, Room's room tone on Room (null
     // leaves the page's own look alone).
     CompositionLocalProvider(LocalPlayerTones provides tones) {
@@ -2385,13 +2389,6 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
         // controls away and shows what plays next. Every look scrolls as one page: nothing is
         // pinned, so the whole player moves out of the way instead of the list sliding under it.
         val playerTail: @Composable () -> Unit = {
-                    if (state.nextAutoplayCountdown > 0) {
-                        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Playing next in ${state.nextAutoplayCountdown}s", Modifier.weight(1f), fontSize = 14.sp, lineHeight = 18.sp, color = scheme.onSurface)
-                            TextButton(onClick = onPlayNext, shape = ButtonShape) { Text("Play") }
-                            TextButton(onClick = onCancelNext, shape = ButtonShape) { Text("Cancel") }
-                        }
-                    }
                     RouteLabel(state.routeLabel)
                     if (showsAudioComparison(state)) {
                         when (look.choice) {
@@ -2536,7 +2533,10 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                             quality = state.videoQuality, onQuality = onVideoQuality, onSeek = onSeek,
                             onExitFullScreen = { videoFullScreen = false; onReturnFromFullScreen() },
                             onToggle = onToggle, onNext = onNext, onPrevious = onPrevious,
-                            reduced = reduced)
+                            reduced = reduced,
+                            countdown = state.nextAutoplayCountdown,
+                            countdownTitle = state.nextAutoplayTitle,
+                            onPlayNext = onPlayNext, onCancelNext = onCancelNext)
         }
     }
     }
@@ -2601,7 +2601,7 @@ private fun VideoSurface(player: Player, onToggleFullScreen: () -> Unit, onToggl
 private fun FullScreenVideo(player: Player, host: Activity?, title: String, playing: Boolean,
     position: Long, duration: Long, quality: Int, onQuality: (Int) -> Unit, onSeek: (Long) -> Unit,
     onExitFullScreen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
-    reduced: Boolean) {
+    reduced: Boolean, countdown: Int, countdownTitle: String, onPlayNext: () -> Unit = {}, onCancelNext: () -> Unit = {}) {
     // Closing is owned outside the dialog so the system Back gesture can start the same fade.
     var closing by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = { if (!closing) closing = true }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -2847,6 +2847,23 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
             }
             // The outgoing scrim: black, last in the stack so it covers chrome and picture, and
             // pointer-transparent so nothing waits for the fade to finish.
+            // Countdown to the auto-started next video: only in full screen, and only with the full-screen window’s room.
+            if (countdown > 0) {
+                Surface(
+                    color = Color.Black.copy(alpha = .82f),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
+                ) {
+                    Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text(if (countdownTitle.isNotBlank()) "${countdownTitle} in ${countdown}s" else "Up next in ${countdown}s", color = Color.White, fontSize = 15.sp, maxLines = 2, modifier = Modifier.weight(1f))
+                        Button(onClick = onPlayNext, shape = ButtonShape, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) {
+                            Text("Play", fontWeight = FontWeight.SemiBold)
+                        }
+                        TextButton(onClick = onCancelNext, shape = ButtonShape) { Text("Cancel", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
             if (scrim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim)))
         }
     }

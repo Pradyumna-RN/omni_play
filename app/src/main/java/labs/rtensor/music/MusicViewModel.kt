@@ -137,6 +137,8 @@ data class MusicState(
     /** Seconds left on the auto-start of the next track (null = not pending). */
     val nextAutoplayCountdown: Int = 0,
     val nextAutoplayTitle: String = "",
+    /** true while the video player is in its fullscreen dialog window. */
+    val nextAutoplayFullScreen: Boolean = false,
     val trackHistory: Boolean = true,
     val explore: List<FeedSection> = emptyList(),
     val exploreBusy: Boolean = false,
@@ -956,6 +958,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun retryRadio() { radio?.retry() }
 
+    fun setVideoFullScreen(open: Boolean) {
+        if (!open) {
+            nextAutoplayJob?.cancel(); nextAutoplayJob = null; nextAutoplayTrackId = null
+            mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "") }
+        }
+        mutable.update { it.copy(nextAutoplayFullScreen = open) }
+    }
+
     /** A five-second window before autoplay may start the next track; playing it yourself dismisses it. */
     fun cancelNextAutoplay() {
         if (mutable.value.nextAutoplayTitle.isBlank()) return
@@ -976,6 +986,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val generated = controller?.currentMediaItem?.mediaMetadata?.extras?.getString("music_radio_provider") != null
         val engine = mutable.value.recommendationEngine
         if (!mutable.value.autoplay || track.source != labs.rtensor.music.data.Source.YOUTUBE) return
+        if (!mutable.value.nextAutoplayFullScreen) return
         if (!generated && engine != RecommendationEngine.YOUTUBE_VIDEO) return
         nextAutoplayTrackId = track.id
         nextAutoplayJob?.cancel()
