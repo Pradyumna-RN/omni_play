@@ -678,7 +678,7 @@ fun MusicApp(
                     ) { target ->
                         RetainedBrowserScreen(browserStates, target) {
                         when (target) {
-                            "search" -> if (!state.searched) SearchSuggestionList(state, onSuggestion, { play(it, listOf(it)) }) else SearchResults(state, ::play, onSave)
+                            "search" -> if (!state.searched) SearchSuggestionList(state, onSuggestion, { play(it, listOf(it)) }) else SearchResults(state, ::play, onSave, onSearch)
                             "explore" -> ExploreScreen(state, exploreContent, exploreTab, { exploreTab = it }, ::openEntry,
                                 onRefreshFeed, onRefreshExplore, exploreScroll,
                                 active = page == "explore" && !showResults) {
@@ -2046,12 +2046,23 @@ private fun SearchBar(state: MusicState, onQuery: (String) -> Unit, onSearch: ()
 }
 
 @Composable
-private fun SearchResults(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onSave: (Track) -> Unit) {
+private fun SearchResults(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onSave: (Track) -> Unit, onRetry: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp)) {
         when {
             state.searching -> {
                 LoadingLine(true, state.reducedMotion)
                 Text("Looking on YouTube…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
+            }
+            state.error != null -> {
+                Text("YouTube couldn’t complete that search", style = DisplayStyle, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(6.dp))
+                Text(state.error, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                if (state.errorDiagnostic.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(state.errorDiagnostic, fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f), maxLines = 6, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = onRetry, shape = ButtonShape) { Text("Retry search", fontWeight = FontWeight.SemiBold) }
             }
             state.results.isNotEmpty() -> {
                 val count = state.results.size
