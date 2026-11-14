@@ -2547,7 +2547,7 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                             onToggle = onToggle, onNext = onNext, onPrevious = onPrevious,
                             reduced = reduced,
                             countdown = state.nextAutoplayCountdown,
-                            countdownTitle = state.nextAutoplayTitle,
+                            nextUp = if (state.nextAutoplayCountdown > 0) state.current else null,
                             onPlayNext = onPlayNext, onCancelNext = onCancelNext)
         }
     }
@@ -2613,7 +2613,7 @@ private fun VideoSurface(player: Player, onToggleFullScreen: () -> Unit, onToggl
 private fun FullScreenVideo(player: Player, host: Activity?, title: String, playing: Boolean,
     position: Long, duration: Long, quality: Int, onQuality: (Int) -> Unit, onSeek: (Long) -> Unit,
     onExitFullScreen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
-    reduced: Boolean, countdown: Int, countdownTitle: String, onPlayNext: () -> Unit = {}, onCancelNext: () -> Unit = {}) {
+    reduced: Boolean, countdown: Int, nextUp: Track?, onPlayNext: () -> Unit = {}, onCancelNext: () -> Unit = {}) {
     // Closing is owned outside the dialog so the system Back gesture can start the same fade.
     var closing by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = { if (!closing) closing = true }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -2858,21 +2858,56 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                 }
             }
             if (scrim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim)))
-            // Countdown to the auto-started next video: only in full screen, and only with the full-screen window’s room.
-            // It sits above the closing scrim so the pending choice is never hidden behind the fade.
-            if (countdown > 0) {
-                Surface(
-                    color = Color.Black.copy(alpha = .82f),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
-                ) {
-                    Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text(if (countdownTitle.isNotBlank()) "${countdownTitle} in ${countdown}s" else "Up next in ${countdown}s", color = Color.White, fontSize = 15.sp, maxLines = 2, modifier = Modifier.weight(1f))
-                        Button(onClick = onPlayNext, shape = ButtonShape, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) {
-                            Text("Play", fontWeight = FontWeight.SemiBold)
+            // YouTube's own end-of-video screen: black, next cover + title, and a 5-second choice.
+            // It covers the picture completely, so the next item never visibly starts underneath it.
+            AnimatedVisibility(
+                visible = countdown > 0 && nextUp != null,
+                enter = if (reduced) EnterTransition.None else fadeIn(tween(180)),
+                exit = if (reduced) ExitTransition.None else fadeOut(tween(140)),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                val up = nextUp ?: return@AnimatedVisibility
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Up next in ${countdown}", color = Color.White, fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        IconButton(onClick = onCancelNext, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Outlined.Close, "Cancel autoplay", Modifier.size(26.dp), tint = Color.White)
                         }
-                        TextButton(onClick = onCancelNext, shape = ButtonShape) { Text("Cancel", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                    }
+                    Row(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 40.dp),
+                        horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1.15f).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
+                            Artwork(up, Modifier.fillMaxSize(), size = 480.dp)
+                            Text(clock(up.durationMs),
+                                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
+                                    .background(Color.Black.copy(alpha = .78f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(up.title, color = Color.White, fontSize = 24.sp, lineHeight = 30.sp,
+                                fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            if (up.artist.isNotBlank()) {
+                                Spacer(Modifier.height(10.dp))
+                                Text(up.artist, color = Color.White.copy(alpha = .6f), fontSize = 15.sp, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 22.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Button(onClick = onCancelNext, shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = .14f), contentColor = Color.White),
+                            modifier = Modifier.weight(1f).height(52.dp)) {
+                            Text("Cancel", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(onClick = onPlayNext, shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                            modifier = Modifier.weight(1f).height(52.dp)) {
+                            Text("Play now", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }

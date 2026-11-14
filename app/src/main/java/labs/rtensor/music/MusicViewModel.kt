@@ -273,9 +273,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (playbackState == Player.STATE_READY) mutable.update { it.copy(error = null, errorDiagnostic = "") }
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // Pause before the next item renders, so the "Up next" screen never plays under it.
+            if ((reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) &&
+                mutable.value.nextAutoplayFullScreen && mutable.value.autoplay) controller?.playWhenReady = false
             syncPlayer(includeQueue = true)
             radio?.followCurrent()
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) maybeStartNextAutoplay()
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) maybeStartNextAutoplay()
             mutable.update { it.copy(error = null, errorDiagnostic = "") }
         }
         override fun onPlayerError(error: PlaybackException) {
