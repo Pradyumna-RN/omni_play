@@ -2656,6 +2656,9 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
         LaunchedEffect(Unit) { withTimeoutOrNull(900) { while (!inLandscape) delay(16) }; entered = true }
         val scrim by animateFloatAsState(if (closing) 1f else if (entered) 0f else 1f,
             tween(if (reduced) 0 else if (closing) 140 else 200), label = "fullscreen scrim")
+        // Cancel/X on the end screen dismiss the pending item and leave full screen, so the
+        // prepared next video is never left sitting in the full-screen window.
+        val cancelAndExit: () -> Unit = { onCancelNext(); if (!closing) closing = true }
         LaunchedEffect(closing) {
             if (!closing) return@LaunchedEffect
             delay(if (reduced) 0 else 150)
@@ -2872,7 +2875,7 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                         verticalAlignment = Alignment.CenterVertically) {
                         Text("Up next in ${countdown}", color = Color.White, fontSize = 19.sp,
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        IconButton(onClick = onCancelNext, modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = cancelAndExit, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Outlined.Close, "Cancel autoplay", Modifier.size(26.dp), tint = Color.White)
                         }
                     }
@@ -2898,7 +2901,7 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                     }
                     Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 22.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Button(onClick = onCancelNext, shape = CircleShape,
+                        Button(onClick = cancelAndExit, shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = .14f), contentColor = Color.White),
                             modifier = Modifier.weight(1f).height(52.dp)) {
                             Text("Cancel", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
