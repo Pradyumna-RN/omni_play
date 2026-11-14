@@ -12,6 +12,18 @@ class YouTubeSource(context: Context) {
      * Record a song in the listener's YouTube history, so their own Home feed learns from what
      * they play here. Signed-out listeners are ignored by the engine.
      */
+    suspend fun watchProgress(track: Track): Float? {
+        if (track.source != Source.YOUTUBE) return null
+        val id = track.id.removePrefix("yt:").takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) } ?: return null
+        val json = runtime.call("watchProgress", JSONObject().put("videoId", id))
+        val percent = json.optDouble("percent", Double.NaN)
+        if (percent.isNaN()) return null
+        return percent.toFloat()
+    }
+    /**
+     * Record a song in the listener's YouTube history, so their own Home feed learns from what
+     * they play here. Signed-out listeners are ignored by the engine.
+     */
     suspend fun reportPlay(track: Track): Boolean {
         val videoId = track.id.removePrefix("yt:").takeIf { track.source == Source.YOUTUBE && it.matches(Regex("[A-Za-z0-9_-]{11}")) } ?: return false
         return runtime.call("report-play", JSONObject().put("videoId", videoId).put("durationMs", track.durationMs)).optBoolean("reported")

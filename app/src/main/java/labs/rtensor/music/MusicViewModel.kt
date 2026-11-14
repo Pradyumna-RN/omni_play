@@ -932,6 +932,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         // A single song starts radio from the selected recommendation provider.
         // Pass the seed explicitly: MediaController updates its current item asynchronously.
         if (ordered.size == 1) radio?.request(force = true, seedTrack = track)
+        // If the listener left this recording incomplete in official YouTube, pick up there.
+        if (track.source == Source.YOUTUBE && startPositionMs == 0L) maybeResumeFromOfficial(track)
+    }
+
+    private fun maybeResumeFromOfficial(track: Track) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val percent = runCatching { youtube.watchProgress(track) }.getOrNull() ?: return@launch
+            if (percent == null || track.durationMs <= 0 || percent <= 0f || percent >= 0.96f) return@launch
+            val position = (track.durationMs * percent / 100f).toLong().coerceAtLeast(1_000)
+            withContext(Dispatchers.Main.immediate) {
+                val c = controller ?: return@withContext
+                if (mutable.value.current?.id != track.id) return@withContext
+                val index = c.currentMediaItemIndex.takeIf { it >= 0 } ?: return@withContext
+                c.seekTo(index, position)
+                mutablePosition.value = position
+                mutable.update { it.copy(positionMs = position) }
+            }
+        }
     }
 
     private fun mediaItem(item: Track): MediaItem = labs.rtensor.music.playback.PlayableItems.build(item, route(item))

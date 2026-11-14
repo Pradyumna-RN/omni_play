@@ -469,6 +469,31 @@ async function resolve(api, id, forceProof = false, rejectedPaths = [], required
   throw failure(result.code, result.message, [...reasons].map(([rest, clients]) => clients.length ? `${[...new Set(clients)].join(', ')}: ${rest}` : rest).join(' | ').slice(0, 800));
 }
 
+/** Best-effort: ask the signed-in user's History for the percent of a video they already watched.
+ *  The official app renders the resume marker from this value; the app here uses it to seek there. */
+async function watchProgress(api, id) {
+  if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return { percent: null };
+  if (!api.session.logged_in) return { percent: null };
+  try {
+    const history = await api.getHistory();
+    const results = await history.search(id);
+    for (const shelf of results?.sections || []) {
+      for (const item of shelf.contents || []) {
+        const itemId = item.video_id || item.content_id;
+        if (itemId !== id) continue;
+        const overlays = item.thumbnail_overlays || item.content_overlays || item.overlays || [];
+        for (const overlay of Array.isArray(overlays) ? overlays : []) {
+          const percent = overlay.percent_duration_watched ?? overlay.percentDurationWatched;
+          if (typeof percent === 'number') return { percent };
+        }
+        return { percent: null };
+      }
+    }
+    return { percent: null };
+  } catch {
+    return { percent: null };
+  }
+}
 function emitMetadata(id, info) {
   const b = info.basic_info || {};
   if (b.id !== id) throw failure('VIDEO_MISMATCH', 'YouTube returned a different recording. Retry this recording.', 'player: recording identity mismatch');
@@ -580,6 +605,9 @@ globalThis.musicCall = async (id, method, args) => {
           }
         });
         result = { reported: sinks.some(s => s === 'youtube' || s === 'ytmusic'), signedIn: true, sinks }; break;
+      }
+      case 'watchProgress': {
+        result = await watchProgress(api, String(args.videoId || '')); break;
       }
       case 'verify-session': result = await accountProfile(api); break;
       case 'home-videos': {
