@@ -960,8 +960,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setVideoFullScreen(open: Boolean) {
         if (!open) {
+            val pending = mutable.value.nextAutoplayCountdown > 0
             nextAutoplayJob?.cancel(); nextAutoplayJob = null; nextAutoplayTrackId = null
             mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "") }
+            // Leaving full screen drops the pending choice, but never leaves the next item silently
+            // paused: it simply continues as normal inline playback.
+            if (pending) controller?.play()
         }
         mutable.update { it.copy(nextAutoplayFullScreen = open) }
     }

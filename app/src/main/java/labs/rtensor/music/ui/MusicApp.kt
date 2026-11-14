@@ -2379,6 +2379,9 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     }
     var videoFullScreen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(videoFullScreen) { onFullScreen(videoFullScreen) }
+    // The full-screen dialog only exists while this page does; leaving the page must drop the flag
+    // so a later auto-advance does not think full screen is still up.
+    DisposableEffect(Unit) { onDispose { onFullScreen(false) } }
     // The cover tone for the contents: Apple's tint on Apple, Room's room tone on Room (null
     // leaves the page's own look alone).
     CompositionLocalProvider(LocalPlayerTones provides tones) {
@@ -2854,9 +2857,9 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                     }
                 }
             }
-            // The outgoing scrim: black, last in the stack so it covers chrome and picture, and
-            // pointer-transparent so nothing waits for the fade to finish.
+            if (scrim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim)))
             // Countdown to the auto-started next video: only in full screen, and only with the full-screen window’s room.
+            // It sits above the closing scrim so the pending choice is never hidden behind the fade.
             if (countdown > 0) {
                 Surface(
                     color = Color.Black.copy(alpha = .82f),
@@ -2873,11 +2876,9 @@ private fun FullScreenVideo(player: Player, host: Activity?, title: String, play
                     }
                 }
             }
-            if (scrim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim)))
         }
     }
 }
-
 /** A player control that answers on the press: a small spring scale, no waiting for release. */
 @Composable
 private fun VideoControlButton(description: String, size: Dp = 48.dp, reduced: Boolean, onClick: () -> Unit,

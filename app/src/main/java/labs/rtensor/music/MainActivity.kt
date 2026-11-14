@@ -179,6 +179,7 @@ class MainActivity : ComponentActivity() {
                 onDefaultSpotifyAccount = model::setDefaultSpotifyAccount,
                 onMoreCollection = model::moreCollection,
                 onPlayNext = model::playNextAutoplayNow, onCancelNext = model::cancelNextAutoplay,
+                onFullScreen = model::setVideoFullScreen,
                 onRemovePlay = model::removePlay, onRefreshForYou = model::refreshForYou,
             )
         }
