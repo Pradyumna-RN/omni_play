@@ -1541,15 +1541,10 @@ private fun YouTubeMusicHome(
 private fun YouTubeVideoFeed(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onRefresh: () -> Unit, onMore: () -> Unit, onConnect: () -> Unit,
     listState: LazyListState, active: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    // Watch-through-played videos disappear from this feed, so finishing something replaces it with the next pick.
-    val played = remember(state.playEvents, state.current) {
-        (state.playEvents.map { it.track.id } + listOfNotNull(state.current?.id)).toSet()
-    }
-    val entries = remember(state.feed, state.feedContinuations, played) {
+    val entries = remember(state.feed, state.feedContinuations) {
         (state.feed + state.feedContinuations).flatMap { it.items }
             .filter { it.videoId.isNotBlank() || it.kind == "spotify_track" }
             .distinctBy { it.videoId.ifBlank { it.id } }
-            .filter { ("yt:" + it.videoId) !in played && it.id !in played }
     }
     val tracks = remember(entries) { entries.map { it.asTrack().copy(isMusic = false) } }
     PrefetchArtwork(tracks.take(16).map(Track::artwork), 480.dp, diskOnly = true)
@@ -1586,11 +1581,7 @@ private fun YouTubeVideoFeed(state: MusicState, onPlay: (Track, List<Track>) -> 
                 Box(Modifier.fillMaxWidth().height(180.dp), Alignment.Center) { HumSpinner(Modifier.size(24.dp)) }
             }
             if (tracks.isEmpty() && !state.feedBusy && state.feedError == null) item(key = "video-empty") {
-                val anyFetched = state.feed.isNotEmpty() || state.feedContinuations.isNotEmpty()
-                EmptyState(if (anyFetched) "All caught up" else "No videos yet",
-                    if (anyFetched) "Everything on this page has been played — pull to refresh for new picks."
-                    else "Pull down to load your YouTube feed.",
-                    Glyph.Compass)
+                EmptyState("No videos yet", "Pull down to load your YouTube feed.", Glyph.Compass)
             }
             item(key = "feed-tail") { FeedContinuation(state, active, onMore) }
         }
