@@ -137,6 +137,8 @@ data class MusicState(
     /** Seconds left on the auto-start of the next track (null = not pending). */
     val nextAutoplayCountdown: Int = 0,
     val nextAutoplayTitle: String = "",
+    /** The recording the end screen is offering; the current item is still the one that just ended. */
+    val nextAutoplayTrack: Track? = null,
     /** true while the video player is in its fullscreen dialog window. */
     val nextAutoplayFullScreen: Boolean = false,
     val trackHistory: Boolean = true,
@@ -242,6 +244,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var videoRowsJob: Job? = null
     private var nextAutoplayJob: Job? = null
     private var nextAutoplayTrackId: String? = null
+    /** true when the current item has already ended and Play/timer must step to the next item. */
+    private var nextAutoplayAdvance = false
     private var radio: RadioQueue? = null
     private var forYouJob: Job? = null
     private var mastersJob: Job? = null
@@ -336,8 +340,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     trackListening(c)
                     // Only the small timeline subtrees observe this clock.
                     mutablePosition.value = c.currentPosition.coerceAtLeast(0)
+                    guardVideoEnd(c)
                 }
-                delay(200)
+                val s = mutable.value
+                // Full-screen video needs a finer clock to stop just before the last frame.
+                val guarding = s.nextAutoplayFullScreen && s.autoplay && s.videoPlayback &&
+                    s.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO
+                delay(if (guarding) 60 else 200)
             }
         }
         viewModelScope.launch {
@@ -964,11 +973,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setVideoFullScreen(open: Boolean) {
         if (!open) {
             val pending = mutable.value.nextAutoplayCountdown > 0
+            val advance = nextAutoplayAdvance
             nextAutoplayJob?.cancel(); nextAutoplayJob = null; nextAutoplayTrackId = null
-            mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "") }
-            // Leaving full screen drops the pending choice, but never leaves the next item silently
-            // paused: it simply continues as normal inline playback.
-            if (pending) controller?.play()
+            nextAutoplayAdvance = false
+            mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "", nextAutoplayTrack = null) }
+            // Leaving full screen drops the pending choice, but never leaves playback silently
+            // stopped: continue inline exactly where the end screen left it.
+            if (pending) {
+                if (advance) controller?.seekToNextMediaItem()
+                controller?.play()
+            }
         }
         mutable.update { it.copy(nextAutoplayFullScreen = open) }
     }
@@ -977,17 +991,40 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelNextAutoplay() {
         if (mutable.value.nextAutoplayTitle.isBlank()) return
         nextAutoplayJob?.cancel(); nextAutoplayJob = null; nextAutoplayTrackId = null
+        nextAutoplayAdvance = false
         controller?.pause()
-        mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "") }
+        mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "", nextAutoplayTrack = null) }
     }
 
     fun playNextAutoplayNow() {
         if (mutable.value.nextAutoplayTitle.isBlank()) return
         nextAutoplayJob?.cancel(); nextAutoplayJob = null; nextAutoplayTrackId = null
-        mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "") }
-        controller?.prepare(); controller?.play()
+        val advance = nextAutoplayAdvance
+        nextAutoplayAdvance = false
+        mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "", nextAutoplayTrack = null) }
+        if (advance) controller?.seekToNextMediaItem()
+        controller?.play()
     }
 
+    /** Arm the end screen for [next] while [ended] is still the current item. */
+    private fun beginNextAutoplay(ended: Track, next: Track, advance: Boolean) {
+        nextAutoplayTrackId = ended.id
+        nextAutoplayAdvance = advance
+        nextAutoplayJob?.cancel()
+        controller?.pause()
+        mutable.update { it.copy(nextAutoplayTitle = next.title, nextAutoplayTrack = next, nextAutoplayCountdown = 5) }
+        nextAutoplayJob = viewModelScope.launch {
+            repeat(5) { remaining ->
+                kotlinx.coroutines.delay(1_000)
+                val current = mutable.value.current ?: return@launch
+                if (current.id != nextAutoplayTrackId) return@launch
+                mutable.update { it.copy(nextAutoplayCountdown = 5 - remaining - 1) }
+            }
+            if (mutable.value.current?.id == nextAutoplayTrackId) playNextAutoplayNow()
+        }
+    }
+
+    /** Fallback for a transition that slipped past the end guard: the new item is already current. */
     private fun maybeStartNextAutoplay() {
         val track = mutable.value.current ?: return
         val generated = controller?.currentMediaItem?.mediaMetadata?.extras?.getString("music_radio_provider") != null
@@ -995,19 +1032,26 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (!mutable.value.autoplay || track.source != labs.rtensor.music.data.Source.YOUTUBE) return
         if (!mutable.value.nextAutoplayFullScreen) return
         if (!generated && engine != RecommendationEngine.YOUTUBE_VIDEO) return
-        nextAutoplayTrackId = track.id
-        nextAutoplayJob?.cancel()
-        controller?.playWhenReady = false
-        mutable.update { it.copy(nextAutoplayTitle = track.title, nextAutoplayCountdown = 5) }
-        nextAutoplayJob = viewModelScope.launch {
-            repeat(5) { remaining ->
-                kotlinx.coroutines.delay(1_000)
-                val current = mutable.value.current ?: return@launch
-                if (current.id != nextAutoplayTrackId || mutable.value.current == null) return@launch
-                mutable.update { it.copy(nextAutoplayCountdown = 5 - remaining - 1) }
-            }
-            if (mutable.value.current?.id == nextAutoplayTrackId) playNextAutoplayNow()
-        }
+        beginNextAutoplay(track, track, advance = false)
+    }
+
+    /**
+     * Stop just before the last frame so the next item is never heard or seen before the end
+     * screen. The ticker runs faster while this guard is possible, so only a sliver is trimmed.
+     */
+    private fun guardVideoEnd(c: MediaController) {
+        val s = mutable.value
+        if (!s.nextAutoplayFullScreen || !s.autoplay || !s.videoPlayback) return
+        if (s.recommendationEngine != RecommendationEngine.YOUTUBE_VIDEO) return
+        if (s.nextAutoplayCountdown > 0) return
+        if (c.playbackState != Player.STATE_READY || !c.isPlaying) return
+        val duration = c.duration
+        if (duration == C.TIME_UNSET || duration <= 0) return
+        if (c.currentPosition < duration - 120) return
+        val index = c.currentMediaItemIndex
+        val next = s.queue.getOrNull(index + 1) ?: return
+        val ended = s.current ?: return
+        beginNextAutoplay(ended, next, advance = true)
     }
 
 

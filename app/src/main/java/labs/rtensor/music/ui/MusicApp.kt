@@ -2538,7 +2538,7 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                             onToggle = onToggle, onNext = onNext, onPrevious = onPrevious,
                             reduced = reduced,
                             countdown = state.nextAutoplayCountdown,
-                            nextUp = if (state.nextAutoplayCountdown > 0) state.current else null,
+                            nextUp = state.nextAutoplayTrack,
                             onPlayNext = onPlayNext, onCancelNext = onCancelNext)
         }
     }
