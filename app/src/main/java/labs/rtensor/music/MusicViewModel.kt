@@ -246,6 +246,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var nextAutoplayTrackId: String? = null
     /** true when the current item has already ended and Play/timer must step to the next item. */
     private var nextAutoplayAdvance = false
+    /** Last media item index whose end the fallback ticker already handled. */
+    private var endedItemIndex = -1
     private var radio: RadioQueue? = null
     private var forYouJob: Job? = null
     private var mastersJob: Job? = null
@@ -275,6 +277,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         override fun onPlaybackStateChanged(playbackState: Int) {
             syncPlayer()
             if (playbackState == Player.STATE_READY) mutable.update { it.copy(error = null, errorDiagnostic = "") }
+        }
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // The service stops each YouTube video on its final frame instead of advancing.
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                endedItemIndex = controller?.currentMediaItemIndex ?: -1
+                onVideoItemEnded()
+            }
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // Pause before the next item renders, so the "Up next" screen never plays under it.
@@ -340,13 +349,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     trackListening(c)
                     // Only the small timeline subtrees observe this clock.
                     mutablePosition.value = c.currentPosition.coerceAtLeast(0)
-                    guardVideoEnd(c)
+                    fallbackVideoEnd(c)
                 }
-                val s = mutable.value
-                // Full-screen video needs a finer clock to stop just before the last frame.
-                val guarding = s.nextAutoplayFullScreen && s.autoplay && s.videoPlayback &&
-                    s.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO
-                delay(if (guarding) 60 else 200)
+                delay(200)
             }
         }
         viewModelScope.launch {
@@ -991,8 +996,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelNextAutoplay() {
         if (mutable.value.nextAutoplayTitle.isBlank()) return
         nextAutoplayJob?.cancel(); nextAutoplayJob = null; nextAutoplayTrackId = null
+        val advance = nextAutoplayAdvance
         nextAutoplayAdvance = false
         controller?.pause()
+        // The current video already ended; step to the next one paused, otherwise Play would have
+        // nothing left to render on the finished window.
+        if (advance) controller?.seekToNextMediaItem()
         mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "", nextAutoplayTrack = null) }
     }
 
@@ -1036,22 +1045,38 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Stop just before the last frame so the next item is never heard or seen before the end
-     * screen. The ticker runs faster while this guard is possible, so only a sliver is trimmed.
+     * The service pauses on the last frame of each YouTube video (`pauseAtEndOfMediaItems`), so
+     * the finished video plays to the end and the next one is never loaded into the surface
+     * before this runs.
      */
-    private fun guardVideoEnd(c: MediaController) {
+    private fun onVideoItemEnded() {
+        val c = controller ?: return
+        val s = mutable.value
+        if (s.nextAutoplayCountdown > 0) return
+        val ended = s.current ?: return
+        val next = s.queue.getOrNull(c.currentMediaItemIndex + 1)
+        val offerScreen = s.autoplay && s.nextAutoplayFullScreen && s.videoPlayback &&
+            s.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO &&
+            ended.source == labs.rtensor.music.data.Source.YOUTUBE && next != null
+        if (offerScreen) { beginNextAutoplay(ended, next!!, advance = true); return }
+        // Not offering the screen: continue the queue exactly as the player would have on its own.
+        if (c.hasNextMediaItem()) { c.seekToNextMediaItem(); c.play() }
+    }
+
+    /** Fallback for a missed end-of-item callback: the video finished but is still the current item. */
+    private fun fallbackVideoEnd(c: MediaController) {
         val s = mutable.value
         if (!s.nextAutoplayFullScreen || !s.autoplay || !s.videoPlayback) return
         if (s.recommendationEngine != RecommendationEngine.YOUTUBE_VIDEO) return
         if (s.nextAutoplayCountdown > 0) return
-        if (c.playbackState != Player.STATE_READY || !c.isPlaying) return
+        if (c.isPlaying || c.playWhenReady) return
         val duration = c.duration
         if (duration == C.TIME_UNSET || duration <= 0) return
-        if (c.currentPosition < duration - 120) return
+        if (c.currentPosition < duration - 40) return
         val index = c.currentMediaItemIndex
-        val next = s.queue.getOrNull(index + 1) ?: return
-        val ended = s.current ?: return
-        beginNextAutoplay(ended, next, advance = true)
+        if (index == endedItemIndex) return
+        endedItemIndex = index
+        onVideoItemEnded()
     }
 
 

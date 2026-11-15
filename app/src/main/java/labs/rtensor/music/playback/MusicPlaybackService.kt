@@ -172,6 +172,9 @@ class MusicPlaybackService : MediaLibraryService() {
                 }
             }
             .build()
+        // YouTube video: pause on the exact last frame of each item instead of rolling into the
+        // next one, so the "Up next" screen always opens before anything of the next video plays.
+        player.pauseAtEndOfMediaItems = videoEnabled()
         fun tryNextConnectedSource(key: String): Boolean {
             val item = player.currentMediaItem ?: return false
             if (item.localConfiguration?.customCacheKey != key) return false
@@ -218,9 +221,10 @@ class MusicPlaybackService : MediaLibraryService() {
                 AudioPipeline.reportFailure(error)
                 player.currentMediaItem?.localConfiguration?.customCacheKey?.let(::tryNextConnectedSource)
             }
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { AudioPipeline.clearReport(); confirmPlaying() }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { AudioPipeline.clearReport(); confirmPlaying(); player.pauseAtEndOfMediaItems = videoEnabled() }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 confirmPlaying()
+                player.pauseAtEndOfMediaItems = videoEnabled()
                 if (!isPlaying || !player.hasNextMediaItem()) return
                 val nextItem = player.getMediaItemAt(player.nextMediaItemIndex)
                 val next = nextItem.localConfiguration ?: return
