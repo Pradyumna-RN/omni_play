@@ -38,7 +38,8 @@ internal class ProviderTransport(private val proofOnly: Boolean = false, client:
         val method = o.optString("method", "GET").uppercase()
         val headers = o.optJSONObject("headers") ?: JSONObject()
         val media = isMediaUrl(url)
-        require(if (proofOnly) isProofUrl(url) else isYouTubeUrl(url) || media)
+        val suggestion = isSuggestionUrl(url)
+        require(if (proofOnly) isProofUrl(url) else isYouTubeUrl(url) || media || suggestion)
         require(method in setOf("GET", "POST", "HEAD"))
         if (media) require(method == "GET" && (headers.optString("range") == "bytes=0-1" || URI(url).rawQuery.orEmpty().split('&').contains("range=0-1048575")))
         val body = if (method == "POST") o.optString("body").toRequestBody(headers.optString("content-type", "application/json").toMediaTypeOrNull()) else null
@@ -55,7 +56,8 @@ internal class ProviderTransport(private val proofOnly: Boolean = false, client:
                 // A signed-out player request keeps its visitor (the embedded player needs the embed page's).
                 (!anonymous || lower !in setOf("authorization", "x-goog-authuser", "x-goog-pageid", "x-goog-session-index", "x-youtube-identity-token"))) request.header(key, headers.getString(key))
         }
-        if (!proofOnly && !media && !anonymous && session != null) request.header("Cookie", session.cookie)
+        // Suggestions are a public completion endpoint on another origin: never send the account cookie.
+        if (!proofOnly && !media && !suggestion && !anonymous && session != null) request.header("Cookie", session.cookie)
         return request.build()
     }
 
@@ -76,7 +78,7 @@ internal class ProviderTransport(private val proofOnly: Boolean = false, client:
                 chain.attach(call)
                 call.execute().use { response ->
                     val target = if (mayRedirect && redirects < MAX_REDIRECTS && response.code in REDIRECT_CODES)
-                        response.header("Location")?.let(next.url::resolve)?.takeIf { isYouTubeUrl(it.toString()) }
+                        response.header("Location")?.let(next.url::resolve)?.takeIf { isYouTubeUrl(it.toString()) || isSuggestionUrl(it.toString()) }
                     else null
                     if (target == null) return serialize(response, media, redirects)
                     val builder = next.newBuilder().url(target)
@@ -120,6 +122,10 @@ internal class ProviderTransport(private val proofOnly: Boolean = false, client:
         private fun uri(value: String): URI? = runCatching { URI(value).takeIf { it.scheme == "https" && it.userInfo == null && it.port in listOf(-1, 443) } }.getOrNull()
         fun isYouTubeUrl(value: String): Boolean = uri(value)?.host in setOf("www.youtube.com", "youtube.com", "music.youtube.com", "m.youtube.com")
         fun isMediaUrl(value: String): Boolean = uri(value)?.let { it.host?.endsWith(".googlevideo.com") == true && it.path == "/videoplayback" } ?: false
+        /** Google's public query-completion endpoint, the one YouTube's own search box uses. */
+        fun isSuggestionUrl(value: String): Boolean = uri(value)?.let {
+            it.host in setOf("suggestqueries-clients6.youtube.com", "suggestqueries.google.com") && it.path == "/complete/search"
+        } ?: false
         fun isProofUrl(value: String): Boolean = uri(value)?.let {
             (it.host == "jnn-pa.googleapis.com" && it.path == "/\$rpc/google.internal.waa.v1.Waa/GenerateIT") ||
                 (it.host in setOf("www.google.com", "www.gstatic.com") && (it.path.startsWith("/js/bg/") || it.path.startsWith("/botguard/")))

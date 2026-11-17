@@ -40,6 +40,10 @@ class AccountAndUpdateTest {
         assertFalse(ProviderTransport.isMediaUrl("https://googlevideo.com.attacker.test/videoplayback"))
         assertTrue(ProviderTransport.isProofUrl("https://jnn-pa.googleapis.com/\$rpc/google.internal.waa.v1.Waa/GenerateIT"))
         assertFalse(ProviderTransport.isProofUrl("https://music.youtube.com/youtubei/v1/browse"))
+        assertTrue(ProviderTransport.isSuggestionUrl("https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&ds=yt&q=a"))
+        listOf("https://suggestqueries-clients6.youtube.com.attacker.test/complete/search",
+            "https://suggestqueries-clients6.youtube.com/youtubei/v1/browse",
+            "https://music.youtube.com/complete/search").forEach { assertFalse(it, ProviderTransport.isSuggestionUrl(it)) }
     }
     @Test fun accountCookiesAndAuthorizationCannotReachMediaOrTheProofSandbox() {
         val session = WebSession("SAPISID=synthetic-session", "visitor")
@@ -50,6 +54,8 @@ class AccountAndUpdateTest {
         assertEquals("SAPISIDHASH synthetic-auth", youtube.header("Authorization"))
         val media = ProviderTransport().request("https://r1-test.googlevideo.com/videoplayback", options, "real-browser-agent", session)
         val proof = ProviderTransport(proofOnly = true).request("https://jnn-pa.googleapis.com/\$rpc/google.internal.waa.v1.Waa/GenerateIT", options, "real-browser-agent", session)
+        val suggestions = ProviderTransport().request("https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&q=a", options, "real-browser-agent", session)
+        assertNull(suggestions.header("Cookie"))
         listOf(media, proof).forEach { request ->
             assertNull(request.header("Cookie")); assertNull(request.header("Authorization")); assertNull(request.header("X-Goog-Authuser"))
         }
