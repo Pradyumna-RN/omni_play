@@ -5,6 +5,7 @@ import { track, sections, safeError, largestArtwork, isMusic, audioVersion, vide
 import { createLibraryActions, libraryMethods, searchSuggestions } from './library-actions.mjs';
 import { evaluatePlayer } from './evaluator.mjs';
 import { nativeTransport } from './transport.mjs';
+import { preferOriginalAudio } from './audio-tracks.mjs';
 import { readYtConfig, playerFailure } from './web-config.mjs';
 import { sidAuthorization } from './music-auth.mjs';
 import { proofBindings, delegatedAccount, contentBoundGvs as readsContentBinding } from './proof-bindings.mjs';
@@ -250,10 +251,13 @@ async function streamFromInfo(api, id, client, info, tokens, requiredFormat, vid
     const sabr = !!info.streaming_data?.server_abr_streaming_url;
     throw failure(sabr && !video ? 'SABR_UNSUPPORTED' : video ? 'NO_VIDEO' : 'NO_AUDIO', video ? 'YouTube did not provide a video stream for this recording.' : sabr ? 'YouTube returned SABR-only audio. This build cannot play that transport yet.' : 'YouTube did not provide an audio stream for this recording.', `${client}: ${!found.length ? (video ? 'NO_VIDEO_FORMATS' : sabr ? 'SABR_ONLY' : 'NO_AUDIO_FORMATS') : ''}`);
   }
+  // Auto-dubbed translations are extra audio formats on the same recording. Keep only the
+  // original mix, otherwise the bitrate ranking can prefer a translated language.
+  const choices = preferOriginalAudio(found);
   // A requested quality caps the picture at or below that height; when YouTube has
   // nothing that small the best available format still plays instead of failing.
-  const capped = video && maxHeight > 0 ? found.filter(f => (f.height || 0) > 0 && f.height <= maxHeight) : [];
-  const formats = capped.length ? capped : found;
+  const capped = video && maxHeight > 0 ? choices.filter(f => (f.height || 0) > 0 && f.height <= maxHeight) : [];
+  const formats = capped.length ? capped : choices;
   const compatible = requiredFormat ? formats.filter(f => Number(f.itag) === requiredFormat.formatId) : formats;
   if (!compatible.length) throw failure('FORMAT_UNAVAILABLE', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio format`);
   let lastError;
