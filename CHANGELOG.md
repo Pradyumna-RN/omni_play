@@ -2,6 +2,13 @@
 
 All notable changes to Hum. Newest first. Every release adds an entry here and uses the same text as its GitHub release notes.
 
+## 0.4.0-beta.12 (versionCode 56)
+
+### Fixed
+- Adding a second YouTube account no longer replaces the first when both channels have the same display name.
+- Listening history, the last-played song and the car's Home shelf are now kept separately for each signed-in YouTube account. Existing history moves to the account that is signed in when you update.
+- Switching accounts now swaps history, Home picks and playlists instead of showing the previous account's data.
+
 ## 0.4.0-beta.10 (versionCode 54)
 
 ### Changed
