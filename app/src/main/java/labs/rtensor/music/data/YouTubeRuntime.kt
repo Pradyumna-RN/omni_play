@@ -143,7 +143,7 @@ class YouTubeRuntime private constructor(context: Context) {
             mutableAccount.value = mutableAccount.value.copy(connecting = true, error = null)
             val profile = call("verify-session")
             val name = profile.getString("name").take(120)
-            val (updated, account) = accounts.upsert(name, candidate.json().toString())
+            val (updated, account) = accounts.upsert(name, candidate.json().toString(), candidate.identity())
             publish(updated, connected = true, name = account.label.ifBlank { account.name })
         } catch (error: Exception) {
             withContext(NonCancellable) {

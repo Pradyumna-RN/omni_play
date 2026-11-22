@@ -179,10 +179,12 @@ data class MusicState(
 
 @UnstableApi
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
-    private val library = LibraryStore(application)
-    private val listening = ListeningHistory(application)
-    private val initialEvents = listening.events.also { library.reconcileImports(it.map { event -> event.track }) }
     private val youtube = YouTubeSource(application)
+    /** The profile whose history, last play and car Home this instance shows. */
+    private var historyScope: String = youtube.runtime.account.value.activeId
+    private val library = LibraryStore(application).apply { accountScope = historyScope; migrateHistory(historyScope) }
+    private var listening = ListeningHistory.forScope(application, historyScope)
+    private val initialEvents = listening.events.also { library.reconcileImports(it.map { event -> event.track }) }
     private val devicePlaylists = labs.rtensor.music.data.DevicePlaylists(application)
     private val youtubePlaylists = labs.rtensor.music.data.YouTubePlaylists(youtube.runtime::call)
     private var playlistEpoch = 0L
@@ -356,7 +358,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             youtube.runtime.account.collect { account ->
-                val changed = account.connected != mutable.value.account.connected || account.revision != mutable.value.account.revision
+                val previous = mutable.value.account
+                val changed = account.connected != previous.connected || account.revision != previous.revision
+                val identityChanged = account.activeId != previous.activeId
                 if (changed) {
                     playlistEpoch++; playlistsJob?.cancel(); playlistJob?.cancel(); playlistMutation?.cancel()
                     if (mutable.value.playlistImport.visible) playlistImporter.accountChanged()
@@ -364,10 +368,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         playlistsBusy = false, playlistLoading = false, playlistMutating = false, playlistError = null) }
                 }
                 if (changed) collectionHistory.clear()
+                if (identityChanged) {
+                    // History, last play and the car Home belong to one profile. Swap them before
+                    // the feed reload so shelves are not filtered with the previous account's plays.
+                    switchHistoryScope(account.activeId)
+                    recommendationRevision++
+                    videoRowsJob?.cancel(); forYouJob?.cancel()
+                }
                 val wantsYouTube = changed && mutable.value.recommendationEngine != RecommendationEngine.SPOTIFY
                 mutable.update { it.copy(account = account, homeFilters = if (wantsYouTube) emptyList() else it.homeFilters, homeFilter = if (wantsYouTube) null else it.homeFilter, feed = if (wantsYouTube) emptyList() else it.feed, feedContinuations = if (wantsYouTube) emptyList() else it.feedContinuations, feedMore = if (wantsYouTube) emptyList() else it.feedMore,
-                    feedEnded = it.feedEnded && !wantsYouTube, explore = if (wantsYouTube) emptyList() else it.explore) }
+                    feedEnded = it.feedEnded && !wantsYouTube, explore = if (wantsYouTube) emptyList() else it.explore,
+                    forYou = if (identityChanged) emptyList() else it.forYou, forYouBusy = if (identityChanged) false else it.forYouBusy,
+                    videoMusicRow = if (identityChanged) emptyList() else it.videoMusicRow, videoPodcastRow = if (identityChanged) emptyList() else it.videoPodcastRow) }
                 if (wantsYouTube) { clearCarHome(); refreshFeed(); refreshExplore() }
+                if (identityChanged) refreshForYou()
             }
         }
         viewModelScope.launch {
@@ -726,6 +740,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         controller?.stop(); controller?.clearMediaItems()
         mutablePosition.value = 0
         mutable.update { it.copy(current = null, queue = emptyList(), queueIndex = -1, positionMs = 0, durationMs = 0, error = null, errorDiagnostic = "") }
+    }
+    /**
+     * Point local listening data at [scope]. A listen that was open under the previous profile is
+     * saved locally to that profile, never reported to the account that just became active.
+     */
+    private fun switchHistoryScope(scope: String) {
+        if (scope == historyScope) return
+        if (listen != null) finishListen(final = true, report = false)
+        historyScope = scope
+        library.accountScope = scope
+        library.migrateHistory(scope)
+        listening = ListeningHistory.forScope(getApplication(), scope)
+        resumeApplied = true
+        suppressedHistoryKey = null; observedHistoryKey = null; lastTick = 0
+        mutable.update { it.copy(history = library.tracks("history"),
+            playEvents = listening.events.filterNot { event -> library.isRemoved(event.track) }) }
     }
     fun disconnectAccount() {
         // Signing out removes the active account; any remaining account becomes active.
@@ -1095,7 +1125,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (c.isPlaying && now - lastSavedRestoreMs >= 5_000) { lastSavedRestoreMs = now; persistLastPlay() }
     }
 
-    private fun finishListen(final: Boolean = false) {
+    private fun finishListen(final: Boolean = false, report: Boolean = true) {
         val (track, startedAt, listened) = listen ?: return
         listen = null
         if (!mutable.value.trackHistory || library.isRemoved(track) || listened < 5_000) return
@@ -1103,7 +1133,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val event = PlayEvent(enrich(track), startedAt, listened, skipped = !ListeningHistory.counts(listened, duration))
         mutable.update { it.copy(playEvents = (listOf(event) + it.playEvents).take(ListeningHistory.MAX_EVENTS)) }
         persistHistory(final)
-        reportToYouTube(event)
+        if (report) reportToYouTube(event)
     }
 
     /**
@@ -1133,8 +1163,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private fun persistHistory(final: Boolean = false) {
         val snapshot = mutable.value.playEvents.toList()
         val revision = ++historyRevision
-        if (final) listening.replace(snapshot, revision)
-        else viewModelScope.launch(Dispatchers.IO) { listening.replace(snapshot, revision) }
+        val target = listening
+        if (final) target.replace(snapshot, revision)
+        else viewModelScope.launch(Dispatchers.IO) { target.replace(snapshot, revision) }
     }
 
     private fun suppressCurrentHistory() {

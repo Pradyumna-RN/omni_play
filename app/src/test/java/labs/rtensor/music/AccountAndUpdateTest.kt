@@ -5,6 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import labs.rtensor.music.data.AccountSession
 import labs.rtensor.music.data.YouTubeRuntime
 import labs.rtensor.music.data.WebSession
+import labs.rtensor.music.data.ProviderAccountStore
+import labs.rtensor.music.data.StoredAccounts
 import labs.rtensor.music.data.ProviderTransport
 import labs.rtensor.music.updates.AppIdentity
 import labs.rtensor.music.updates.GitHubUpdater
@@ -71,8 +73,33 @@ class AccountAndUpdateTest {
         assertTrue(runCatching { WebSession.parse(JSONObject(session.toString()).put("cookie", "SAPISID=a\r\nCookie: injected")) }.isFailure)
         assertTrue(runCatching { WebSession.parse(JSONObject(session.toString()).put("authUser", 100)) }.isFailure)
     }
-    @Test fun capturedPlayerMetadataRoundTripsWithoutAcceptingUntrustedScriptUrls() {
-        val json = WebSession("SAPISID=fixture-cookie", "visitor", playerScript = "/s/player/fixture/player_ias.vflset/en_US/base.js", musicContentBoundGvs = false).json()
+    @Test fun twoAccountsWithTheSameDisplayNameStaySeparate() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val key = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
+        val store = ProviderAccountStore(context, "youtube_accounts_same_name", AccountSession(context, "youtube_accounts_same_name") { key })
+        store.write(StoredAccounts())
+        val (afterFirst, first) = store.upsert("Alex", "{\"kind\":\"youtube-web\",\"cookie\":\"SAPISID=one\"}", "identity-one")
+        val (afterSecond, second) = store.upsert("Alex", "{\"kind\":\"youtube-web\",\"cookie\":\"SAPISID=two\"}", "identity-two")
+        assertEquals(2, afterSecond.accounts.size)
+        assertNotEquals(first.id, second.id)
+        // Re-signing in to the first account refreshes it instead of adding a third entry.
+        val (afterRefresh, refreshed) = store.upsert("Alex", "{\"kind\":\"youtube-web\",\"cookie\":\"SAPISID=one-fresh\"}", "identity-one")
+        assertEquals(2, afterRefresh.accounts.size)
+        assertEquals(first.id, refreshed.id)
+        assertTrue(refreshed.session.contains("one-fresh"))
+        assertEquals(afterFirst.accounts.single().id, first.id)
+    }
+    @Test fun sessionIdentitySeparatesGoogleAccountsAndChannels() {
+        val one = WebSession("SAPISID=session-one; SID=id", "visitor")
+        val two = WebSession("SAPISID=session-two; SID=id", "visitor")
+        assertTrue(one.identity().isNotBlank())
+        assertNotEquals(one.identity(), two.identity())
+        assertEquals(one.identity(), one.copy().identity())
+        // A channel's own data-sync id is more precise than the shared Google session.
+        assertNotEquals(WebSession("SAPISID=one", "v", dataSyncId = "111||222").identity(),
+            WebSession("SAPISID=one", "v", dataSyncId = "333||222").identity())
+    }
+    @Test fun capturedPlayerMetadataRoundTripsWithoutAcceptingUntrustedScriptUrls() {        val json = WebSession("SAPISID=fixture-cookie", "visitor", playerScript = "/s/player/fixture/player_ias.vflset/en_US/base.js", musicContentBoundGvs = false).json()
         val parsed = WebSession.parse(json)
         assertEquals(false, parsed.musicContentBoundGvs)
         assertEquals("/s/player/fixture/player_ias.vflset/en_US/base.js", parsed.playerScript)

@@ -8,7 +8,7 @@ import java.util.UUID
 /** One saved sign-in shown in Settings: [label] is the person's own name for it. */
 data class ProviderAccountSummary(val id: String, val label: String, val name: String, val default: Boolean)
 
-data class StoredAccount(val id: String, val label: String, val name: String, val session: String) {
+data class StoredAccount(val id: String, val label: String, val name: String, val session: String, val identity: String = "") {
     fun summary(defaultId: String) = ProviderAccountSummary(id, label.ifBlank { name }.ifBlank { "Account" }, name, id == defaultId)
 }
 
@@ -25,9 +25,7 @@ data class StoredAccounts(val accounts: List<StoredAccount> = emptyList(), val s
  * Several independent provider sign-ins, sealed together in Keystore-encrypted storage. The session
  * string stays opaque here: YouTube stores a WebSession JSON, Spotify an sp_dc/sp_key cookie.
  */
-class ProviderAccountStore(context: Context, prefsName: String) {
-    private val vault = AccountSession(context, prefsName = prefsName)
-
+class ProviderAccountStore(context: Context, prefsName: String, private val vault: AccountSession = AccountSession(context, prefsName)) {
     @Synchronized fun read(): StoredAccounts {
         val raw = vault.load() ?: return StoredAccounts()
         return runCatching {
@@ -38,7 +36,7 @@ class ProviderAccountStore(context: Context, prefsName: String) {
                 val id = item.optString("id")
                 val session = item.optString("session")
                 if (id.isBlank() || session.isBlank()) return@mapNotNull null
-                StoredAccount(id, item.optString("label").take(80), item.optString("name").take(120), session)
+                StoredAccount(id, item.optString("label").take(80), item.optString("name").take(120), session, item.optString("identity").take(128))
             }
             StoredAccounts(accounts, root.optString("selected"), root.optString("default"))
         }.getOrElse { StoredAccounts() }
@@ -49,7 +47,7 @@ class ProviderAccountStore(context: Context, prefsName: String) {
         val array = JSONArray()
         value.accounts.forEach { account ->
             array.put(JSONObject().put("id", account.id).put("label", account.label)
-                .put("name", account.name).put("session", account.session))
+                .put("name", account.name).put("session", account.session).put("identity", account.identity))
         }
         val defaultId = value.defaultId.takeIf { id -> value.accounts.any { it.id == id } }
             ?: value.accounts.first().id
@@ -57,13 +55,25 @@ class ProviderAccountStore(context: Context, prefsName: String) {
         vault.save(JSONObject().put("accounts", array).put("selected", selectedId).put("default", defaultId).toString())
     }
 
-    /** Adds a new sign-in, or refreshes the existing entry with the same provider name. */
-    @Synchronized fun upsert(name: String, session: String): Pair<StoredAccounts, StoredAccount> {
+    /**
+     * Adds a new sign-in, or refreshes the existing entry for the same provider identity. A name
+     * alone is not an identity: two Google accounts can share a display name, and replacing one
+     * with the other would silently lose the first account's feed and playlists.
+     */
+    @Synchronized fun upsert(name: String, session: String, identity: String = ""): Pair<StoredAccounts, StoredAccount> {
         val current = read()
         val cleanName = name.trim().take(120).ifBlank { "Account" }
-        val existing = current.accounts.firstOrNull { it.name.equals(cleanName, ignoreCase = true) }
-        val account = existing?.copy(name = cleanName, session = session)
-            ?: StoredAccount(UUID.randomUUID().toString(), "", cleanName, session)
+        val cleanIdentity = identity.trim().take(128)
+        val existing = when {
+            cleanIdentity.isNotBlank() -> current.accounts.firstOrNull { it.identity == cleanIdentity }
+                // Accounts saved before identities were recorded: adopt by name once, never a
+                // different account that already carries its own identity.
+                ?: current.accounts.firstOrNull { it.identity.isBlank() && it.name.equals(cleanName, ignoreCase = true) }
+            else -> current.accounts.firstOrNull { it.name.equals(cleanName, ignoreCase = true) }
+        }
+        val account = existing?.copy(name = cleanName, session = session,
+            identity = cleanIdentity.ifBlank { existing.identity })
+            ?: StoredAccount(UUID.randomUUID().toString(), "", cleanName, session, cleanIdentity)
         val accounts = if (existing == null) current.accounts + account
             else current.accounts.map { if (it.id == account.id) account else it }
         val updated = current.copy(accounts = accounts, selectedId = account.id,
