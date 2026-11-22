@@ -2,6 +2,12 @@
 
 All notable changes to Hum. Newest first. Every release adds an entry here and uses the same text as its GitHub release notes.
 
+## 0.4.0-beta.13 (versionCode 57)
+
+### Fixed
+- YouTube Music Home keeps YouTube's own shelves in place, including Quick picks, instead of hiding them because their songs also appear in your local listening history.
+- The video source keeps its All / Music / other tabs when YouTube's default Music page leaves the chip bar out; the tabs now come from the general Home feed as a fallback.
+
 ## 0.4.0-beta.12 (versionCode 56)
 
 ### Fixed

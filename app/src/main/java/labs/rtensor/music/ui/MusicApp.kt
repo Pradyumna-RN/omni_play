@@ -1405,13 +1405,10 @@ private fun YouTubeMusicHome(
                     LoadingLine(state.feedBusy && !state.feedAppending, state.reducedMotion)
                 }
             }
-            // 1. From YouTube — provider shelves with videos and mixes (providerShelves renders each section's own title)
-            val shown = (recommendations.fromListening + recommendations.newToYou + state.history).map { it.libraryKey() }.toSet()
-            val providerSections = (state.feed + state.feedContinuations).map { section ->
-                section.copy(items = section.items.filter { entry ->
-                    if (entry.videoId.isNotBlank() || entry.kind == "spotify_track") entry.asTrack().libraryKey() !in shown else true
-                })
-            }.filter { it.items.isNotEmpty() }
+            // 1. From YouTube — provider shelves in YouTube's own order. Keep them intact: Quick picks
+            // is built from the same songs as local history, so hiding provider items that appear in
+            // "Play it again" would erase YouTube's first shelf entirely.
+            val providerSections = state.feed + state.feedContinuations
             if (providerSections.isNotEmpty()) {
                 providerShelves(providerSections, onEntry, HomeGap)
             }

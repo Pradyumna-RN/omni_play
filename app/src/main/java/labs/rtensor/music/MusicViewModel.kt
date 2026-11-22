@@ -517,15 +517,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 // YouTube's Music category page is videos-only. Append the mixes/playlists shelves
                 // from the general home feed as a section below the videos, so the Music tab shows
                 // videos first and mixes underneath (like the official YouTube Music tab).
+                var generalFilters: List<String> = emptyList()
                 val sections = if (musicTab) {
                     val mixes = try { youtube.homeVideos(false, null, standalone = true) } catch (_: Exception) { null }
+                    generalFilters = mixes?.filters.orEmpty()
                     val mixSections = mixes?.sections?.filter { it.items.any { it.kind == "playlist" } } ?: emptyList()
                     feed.sections + mixSections
                 } else feed.sections
+                // YouTube's category page sometimes omits the chip bar entirely. The unfiltered
+                // Home fetched above for mixes always carries it, so the tabs never disappear just
+                // because the default Music page left them out.
+                val filters = engineFilters.ifEmpty { feed.filters.ifEmpty { generalFilters } }
                 mutable.update {
                     val base = it.withHomeFeed(feed.copy(sections = sections), engine == RecommendationEngine.SPOTIFY || !it.account.connected || feed.personalized)
                         .copy(feedBusy = false, feedAppending = false)
-                    if (musicTab) base.copy(homeFilters = engineFilters.ifEmpty { feed.filters }, homeFilter = filter ?: "Music") else base
+                    if (musicTab) base.copy(homeFilters = filters, homeFilter = filter ?: "Music") else base.copy(homeFilters = filters)
                 }
                 if (engine == RecommendationEngine.YOUTUBE_VIDEO && !musicTab) refreshVideoRows(revision, feed)
                 if (mutable.value.forYou.isEmpty()) refreshForYou()
