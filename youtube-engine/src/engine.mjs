@@ -19,6 +19,9 @@ const transportFetch = nativeTransport(native, 'musicHttpResult');
 // What YouTube said about the last music browse: a saved session that comes back
 // "loggedOut" means the feed is generic, not the account's own.
 let lastMusicLoggedOut = null;
+// YouTube answers Home with a feedNudgeRenderer instead of recommendations when this account has
+// paused its watch history. Watch the raw web response so both Home sources can explain it.
+let webHistoryPaused = false;
 let desiredSuggestions = null;
 const MUSIC_ORIGIN = 'https://music.youtube.com';
 const MUSIC_PATHS = /^\/youtubei\/v1\/(browse|next|search|music\/get_search_suggestions|browse\/edit_playlist|playlist\/(create|delete|get_add_to_playlist)|like\/(like|dislike|removelike))$/;
@@ -51,6 +54,12 @@ const nativeFetch = async (input, init = {}) => {
   if (url.pathname.endsWith('/browse') && response.ok) {
     try { const data = await response.clone().json(); const flag = data?.responseContext?.mainAppWebResponseContext?.loggedOut; if (typeof flag === 'boolean') lastMusicLoggedOut = flag; }
     catch { /* The provider parser reports unreadable bodies. */ }
+    if (url.origin === 'https://www.youtube.com') {
+      try {
+        const raw = await response.clone().text();
+        if (raw.includes('feedNudgeRenderer') || /watch history is paused/i.test(raw)) webHistoryPaused = true;
+      } catch { /* The feed will still report whether it had shelves. */ }
+    }
   }
   return response;
 };
@@ -647,7 +656,7 @@ globalThis.musicCall = async (id, method, args) => {
         const signedIn = !!api.session.logged_in;
         const musicOnly = videoMusicOnly && (!standalone || String(args.filter || '').toLowerCase() === 'music');
         result = { sections: videoSections(page, musicOnly), hasMore: !standalone && !!page.has_continuation, signedIn, filters, selectedFilter: selected,
-          personalized: signedIn && lastMusicLoggedOut !== true }; break;
+          personalized: signedIn && lastMusicLoggedOut !== true, historyPaused: webHistoryPaused }; break;
       }
       case 'home': {
         if (args.more && !homeFeed?.has_continuation) {
@@ -671,7 +680,7 @@ globalThis.musicCall = async (id, method, args) => {
         if (request === feedRequest) { advanceHomeCursor(homeCursors, page, !!args.more); homeFeed = page; homeFilters = filters; activeHomeFilter = selected; }
         const signedIn = !!api.session.logged_in;
         result = { sections: sections(page), hasMore: !!page.has_continuation, signedIn, filters, selectedFilter: selected,
-          personalized: signedIn && lastMusicLoggedOut !== true }; break;
+          personalized: signedIn && lastMusicLoggedOut !== true, historyPaused: webHistoryPaused }; break;
       }
       case 'radio': {
         if (!/^[A-Za-z0-9_-]{11}$/.test(args.videoId)) throw failure('LINK', 'Choose a valid YouTube recording.');
@@ -715,6 +724,13 @@ globalThis.musicCall = async (id, method, args) => {
           await collectWatchNext();
         }
         result = { tracks: unique.slice(0, 50) }; break;
+      }
+      case 'historyStatus': {
+        // Music Home never fetches the regular web Home. Ask for it once when Quick picks is
+        // missing so the app can tell a paused watch history from an empty recommendation set.
+        webHistoryPaused = false;
+        await api.getHomeFeed();
+        result = { historyPaused: webHistoryPaused }; break;
       }
       case 'explore': {
         const page = await fetchBrowsePage(api, 'FEmusic_explore');

@@ -1388,6 +1388,9 @@ private fun YouTubeMusicHome(
                         "YouTube answered as signed out, so this is the general feed. Reconnecting your account usually fixes it.", "Reconnect", onConnect, motionModifier().padding(top = 16.dp))
                 }
             }
+            if (state.homeHistoryPaused && state.account.connected) item(key = "history-paused") {
+                WatchHistoryPausedBanner(motionModifier().padding(top = 16.dp))
+            }
             if (state.feedError != null && (state.feed.isEmpty() || !state.feedHasMore)) {
                 item(key = "feed-error") {
                     Row(motionModifier().fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1564,6 +1567,9 @@ private fun YouTubeVideoFeed(state: MusicState, onPlay: (Track, List<Track>) -> 
                 NoticeBanner("Your YouTube feed isn’t coming through",
                     "YouTube answered as signed out, so this is the general feed. Reconnecting your account usually fixes it.",
                     "Reconnect", onConnect, motionModifier().padding(horizontal = 4.dp, vertical = 12.dp))
+            }
+            if (state.homeHistoryPaused && state.account.connected) item(key = "history-paused") {
+                WatchHistoryPausedBanner(Modifier.padding(horizontal = 4.dp, vertical = 12.dp))
             }
             if (state.feedError != null && (state.feed.isEmpty() || !state.feedHasMore)) item(key = "feed-error") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1856,6 +1862,20 @@ private fun PullIndicator(fraction: Float, refreshing: Boolean, hidden: Boolean,
 @Composable
 private fun SyncBanner(onConnect: () -> Unit, modifier: Modifier = Modifier) =
     NoticeBanner("Connect YouTube Music", "Sign in to bring your YouTube feed, mixes and playlists here.", "Connect", onConnect, modifier)
+
+@Composable
+private fun WatchHistoryPausedBanner(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    NoticeBanner("This account’s YouTube history is paused",
+        "YouTube has no personalized Home, Quick picks or tabs to give this account until watch history is turned on. Open YouTube to enable it, then pull down here.",
+        "Open YouTube",
+        {
+            runCatching {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://www.youtube.com/feed/history")))
+            }
+        }, modifier)
+}
 
 @Composable
 private fun NoticeBanner(title: String, detail: String, action: String, onAction: () -> Unit, modifier: Modifier = Modifier) {

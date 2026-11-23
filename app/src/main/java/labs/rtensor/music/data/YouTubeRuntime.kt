@@ -295,14 +295,20 @@ class YouTubeRuntime private constructor(context: Context) {
                 "ready" -> ready.complete(Unit)
                 "connected" -> {
                     val set = accountSet()
-                    val active = set.selected()
                     val name = data.optString("name").take(120)
-                    if (active != null && name.isNotBlank() && active.name != name) {
-                        val updated = set.copy(accounts = set.accounts.map { if (it.id == active.id) it.copy(name = name) else it })
+                    // The event names the session that is active right now. During a switch or a new
+                    // sign-in the selected account is still the previous one, so matching on identity
+                    // keeps that account's channel name from being overwritten with the new one.
+                    val identity = activeSession?.identity().orEmpty()
+                    val target = set.accounts.firstOrNull {
+                        identity.isNotBlank() && runCatching { WebSession.parse(JSONObject(it.session)).identity() }.getOrNull() == identity
+                    }
+                    if (target != null && name.isNotBlank() && target.name != name) {
+                        val updated = set.copy(accounts = set.accounts.map { if (it.id == target.id) it.copy(name = name) else it })
                         loadedAccounts = updated
                         mutableAccount.value = stateFor(updated, connected = true,
-                            name = updated.account(active.id)?.label.orEmpty().ifBlank { name }, revision = epoch + 1)
-                    } else mutableAccount.value = stateFor(set, connected = true, name = name, revision = epoch + 1)
+                            name = updated.account(target.id)?.label.orEmpty().ifBlank { name }, revision = epoch + 1)
+                    } else mutableAccount.value = stateFor(set, connected = true, name = name.ifBlank { mutableAccount.value.name }, revision = epoch + 1)
                 }
                 "signed-out" -> mutableAccount.value = stateFor(accountSet(), connected = false, name = mutableAccount.value.name)
                 "auth-error" -> mutableAccount.value = stateFor(accountSet(), connected = false,

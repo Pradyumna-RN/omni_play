@@ -2,6 +2,13 @@
 
 All notable changes to Hum. Newest first. Every release adds an entry here and uses the same text as its GitHub release notes.
 
+## 0.4.0-beta.14 (versionCode 58)
+
+### Fixed
+- Accounts no longer swap channel names when you sign in or switch profiles: the name now follows the session that was actually verified.
+- The video source's All tab stays selected when YouTube returns an empty Home instead of snapping back to Music.
+- When an account has paused its YouTube watch history, Home now explains why Quick picks, tabs and videos are missing and offers to open YouTube's history settings. YouTube itself sends an empty Home in that state.
+
 ## 0.4.0-beta.13 (versionCode 57)
 
 ### Fixed

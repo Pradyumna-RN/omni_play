@@ -128,6 +128,8 @@ data class MusicState(
     val videoPodcastRow: List<Track> = emptyList(),
     /** False when an account is connected but YouTube answered the feed as signed out. */
     val feedPersonalized: Boolean = true,
+    /** YouTube replaced the Home shelves with its "watch history is paused" notice. */
+    val homeHistoryPaused: Boolean = false,
     val playEvents: List<PlayEvent> = emptyList(),
     val forYou: List<Track> = emptyList(),
     val forYouBusy: Boolean = false,
@@ -377,7 +379,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val wantsYouTube = changed && mutable.value.recommendationEngine != RecommendationEngine.SPOTIFY
                 mutable.update { it.copy(account = account, homeFilters = if (wantsYouTube) emptyList() else it.homeFilters, homeFilter = if (wantsYouTube) null else it.homeFilter, feed = if (wantsYouTube) emptyList() else it.feed, feedContinuations = if (wantsYouTube) emptyList() else it.feedContinuations, feedMore = if (wantsYouTube) emptyList() else it.feedMore,
-                    feedEnded = it.feedEnded && !wantsYouTube, explore = if (wantsYouTube) emptyList() else it.explore,
+                    feedEnded = it.feedEnded && !wantsYouTube, homeHistoryPaused = if (wantsYouTube) false else it.homeHistoryPaused, explore = if (wantsYouTube) emptyList() else it.explore,
                     forYou = if (identityChanged) emptyList() else it.forYou, forYouBusy = if (identityChanged) false else it.forYouBusy,
                     videoMusicRow = if (identityChanged) emptyList() else it.videoMusicRow, videoPodcastRow = if (identityChanged) emptyList() else it.videoPodcastRow) }
                 if (wantsYouTube) { clearCarHome(); refreshFeed(); refreshExplore() }
@@ -514,6 +516,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val feed = fetch(false)
                 if (revision != recommendationRevision || request != feedRevision) return@launch
+                // Music Home does not fetch regular YouTube Home, where YouTube puts its paused
+                // history notice. Probe it once when the personalized Quick picks shelf is missing.
+                val paused = feed.historyPaused || (engine == RecommendationEngine.YOUTUBE &&
+                    feed.sections.none { it.title.contains("quick pick", ignoreCase = true) } &&
+                    runCatching { youtube.historyStatus() }.getOrDefault(false))
+                val shown = feed.copy(historyPaused = paused)
                 // YouTube's Music category page is videos-only. Append the mixes/playlists shelves
                 // from the general home feed as a section below the videos, so the Music tab shows
                 // videos first and mixes underneath (like the official YouTube Music tab).
@@ -527,9 +535,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 // YouTube's category page sometimes omits the chip bar entirely. The unfiltered
                 // Home fetched above for mixes always carries it, so the tabs never disappear just
                 // because the default Music page left them out.
-                val filters = engineFilters.ifEmpty { feed.filters.ifEmpty { generalFilters } }
+                // Prefer YouTube's own chip list. A placeholder kept only to remember that the
+                // listener picked "All" must never replace real filters when they do arrive.
+                val filters = feed.filters.ifEmpty { generalFilters }.ifEmpty { engineFilters }
                 mutable.update {
-                    val base = it.withHomeFeed(feed.copy(sections = sections), engine == RecommendationEngine.SPOTIFY || !it.account.connected || feed.personalized)
+                    val base = it.withHomeFeed(shown.copy(sections = sections), engine == RecommendationEngine.SPOTIFY || !it.account.connected || shown.personalized)
                         .copy(feedBusy = false, feedAppending = false)
                     if (musicTab) base.copy(homeFilters = filters, homeFilter = filter ?: "Music") else base.copy(homeFilters = filters)
                 }
@@ -565,7 +575,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         // The video source's Music tab is its home default even when YouTube returned no chip list.
         val musicDefault = mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO && value?.equals("music", ignoreCase = true) == true
         if (value != null && value !in mutable.value.homeFilters && !musicDefault) return
-        mutable.update { it.copy(homeFilter = value) }
+        mutable.update {
+            if (value == null && it.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO)
+                // An account whose Home came back empty has no chip list. Without this marker the
+                // next refresh would mistake "All" for a first load and force Music back on.
+                it.copy(homeFilter = null, homeFilters = it.homeFilters.ifEmpty { listOf("Music") })
+            else it.copy(homeFilter = value)
+        }
         refreshFeed()
     }
 
@@ -704,7 +720,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         collectionHistory.clear()
         clearCarHome()
         feedJob?.cancel(); exploreJob?.cancel(); forYouJob?.cancel()
-        mutable.update { it.copy(feed = emptyList(), feedContinuations = emptyList(), feedPage = 0, feedAppending = false, feedMore = emptyList(), feedEnded = false, homeFilters = emptyList(), homeFilter = null, explore = emptyList(), forYou = emptyList(), feedHasMore = false,
+        mutable.update { it.copy(feed = emptyList(), feedContinuations = emptyList(), feedPage = 0, feedAppending = false, feedMore = emptyList(), feedEnded = false, homeFilters = emptyList(), homeFilter = null, homeHistoryPaused = false, explore = emptyList(), forYou = emptyList(), feedHasMore = false,
             feedError = null, exploreError = null, feedBusy = false, exploreBusy = false, forYouBusy = false,
             videoMusicRow = emptyList(), videoPodcastRow = emptyList()) }
         radio?.changeProvider()

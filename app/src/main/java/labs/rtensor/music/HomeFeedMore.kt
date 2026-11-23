@@ -74,7 +74,7 @@ internal suspend fun loadMoreHomeFeed(state: MusicState, maxPages: Int = HOME_MO
 
 /** Home after a pull to refresh: the first page replaces everything, including songs "More" added. */
 internal fun MusicState.withHomeFeed(page: HomeFeed, personalized: Boolean): MusicState =
-    copy(feed = page.sections, feedContinuations = emptyList(), feedPage = 0, feedMore = emptyList(), feedHasMore = page.hasMore, feedEnded = false, feedPersonalized = personalized, homeFilters = page.filters, homeFilter = page.selectedFilter)
+    copy(feed = page.sections, feedContinuations = emptyList(), feedPage = 0, feedMore = emptyList(), feedHasMore = page.hasMore, feedEnded = false, feedPersonalized = personalized, homeHistoryPaused = page.historyPaused, homeFilters = page.filters, homeFilter = page.selectedFilter)
 
 /** Continuations append without replacing songs or reshuffling the opening shelves. */
 internal fun MusicState.withMoreHomeFeed(more: HomeFeedMore): MusicState =

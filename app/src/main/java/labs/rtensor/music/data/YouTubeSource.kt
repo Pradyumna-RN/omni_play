@@ -5,6 +5,9 @@ import org.json.JSONObject
 
 class YouTubeSource(context: Context) {
     val runtime = YouTubeRuntime.get(context)
+    /** True when YouTube replaced regular Home with its "watch history is paused" notice. */
+    suspend fun historyStatus(): Boolean = runtime.call("historyStatus").optBoolean("historyPaused")
+
     suspend fun metadata(track: Track) {
         if (track.source == Source.YOUTUBE) runtime.call("metadata", JSONObject().put("videoId", track.id.removePrefix("yt:")))
     }
@@ -72,7 +75,8 @@ class YouTubeSource(context: Context) {
             FeedSection(s.getString("title"), (0 until items.length()).map { FeedEntry.parse(items.getJSONObject(it)) })
         }, data.optBoolean("hasMore"), data.optBoolean("signedIn"), data.optBoolean("personalized"),
             data.optJSONArray("filters")?.let { filters -> (0 until filters.length()).map { filters.getString(it) } }.orEmpty(),
-            data.optString("selectedFilter").takeUnless { it.isBlank() || it == "null" })
+            data.optString("selectedFilter").takeUnless { it.isBlank() || it == "null" },
+            data.optBoolean("historyPaused"))
     }
 
     suspend fun resolve(track: Track, forceProof: Boolean = false, background: Boolean = false, rejectedPaths: Collection<String> = emptyList(), requiredFormat: ResolvedAudio? = null): ResolvedAudio {
