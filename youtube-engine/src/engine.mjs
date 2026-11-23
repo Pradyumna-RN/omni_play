@@ -30,9 +30,20 @@ const MUSIC_PATHS = /^\/youtubei\/v1\/(browse|next|search|music\/get_search_sugg
  * www.youtube.com with a www-signed SAPISIDHASH can come back as a signed-out,
  * generic feed, so music requests go to the music origin, signed for that origin.
  */
+async function observeBrowse(url, response, webHome) {
+  if (!url.pathname.endsWith('/browse') || !response.ok) return;
+  try { const data = await response.clone().json(); const flag = data?.responseContext?.mainAppWebResponseContext?.loggedOut; if (typeof flag === 'boolean') lastMusicLoggedOut = flag; }
+  catch { /* The provider parser reports unreadable bodies. */ }
+  if (!webHome) return;
+  try {
+    const raw = await response.clone().text();
+    if (raw.includes('feedNudgeRenderer') || /watch history is paused/i.test(raw)) webHistoryPaused = true;
+  } catch { /* The feed will still report whether it had shelves. */ }
+}
 const nativeFetch = async (input, init = {}) => {
   const req = input instanceof Request ? input : new Request(input, init);
   const url = new URL(req.url);
+  const webHome = url.origin === 'https://www.youtube.com' && url.pathname === '/youtubei/v1/browse';
   const body = typeof init.body === 'string' ? init.body : null;
   let cancelKey;
   if (url.pathname.endsWith('/music/get_search_suggestions')) {
@@ -40,8 +51,11 @@ const nativeFetch = async (input, init = {}) => {
     if (!desiredSuggestions || input !== desiredSuggestions.query) throw new DOMException('Stale suggestions', 'AbortError');
     cancelKey = 'suggestions:' + desiredSuggestions.id;
   }
-  if (url.origin !== 'https://www.youtube.com' || !MUSIC_PATHS.test(url.pathname) || !body || !body.includes('"clientName":"WEB_REMIX"'))
-    return transportFetch(input, { ...init, ...(cancelKey ? { cancelKey } : {}) });
+  if (url.origin !== 'https://www.youtube.com' || !MUSIC_PATHS.test(url.pathname) || !body || !body.includes('"clientName":"WEB_REMIX"')) {
+    const response = await transportFetch(input, { ...init, ...(cancelKey ? { cancelKey } : {}) });
+    await observeBrowse(url, response, webHome);
+    return response;
+  }
   const headers = new Headers(init.headers || req.headers);
   headers.set('Origin', MUSIC_ORIGIN); headers.set('X-Origin', MUSIC_ORIGIN); headers.set('Referer', MUSIC_ORIGIN + '/');
   const cookie = savedSession()?.cookie;
@@ -51,16 +65,7 @@ const nativeFetch = async (input, init = {}) => {
   }
   url.host = 'music.youtube.com';
   const response = await transportFetch(url.toString(), { method: req.method, headers, body, signal: req.signal, ...(cancelKey ? { cancelKey } : {}) });
-  if (url.pathname.endsWith('/browse') && response.ok) {
-    try { const data = await response.clone().json(); const flag = data?.responseContext?.mainAppWebResponseContext?.loggedOut; if (typeof flag === 'boolean') lastMusicLoggedOut = flag; }
-    catch { /* The provider parser reports unreadable bodies. */ }
-    if (url.origin === 'https://www.youtube.com') {
-      try {
-        const raw = await response.clone().text();
-        if (raw.includes('feedNudgeRenderer') || /watch history is paused/i.test(raw)) webHistoryPaused = true;
-      } catch { /* The feed will still report whether it had shelves. */ }
-    }
-  }
+  await observeBrowse(url, response, webHome);
   return response;
 };
 let homeFilters = [], activeHomeFilter = null;

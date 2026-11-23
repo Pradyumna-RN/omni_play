@@ -1278,6 +1278,9 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
             NoticeBanner("Your YouTube feed isn’t coming through",
                 "YouTube answered as signed out, so this is the general feed. Reconnecting your account usually fixes it.", "Reconnect", onConnect, motionModifier().padding(top = 16.dp))
         }
+        if (state.homeHistoryPaused && state.account.connected) item(key = "history-paused") {
+            WatchHistoryPausedBanner(motionModifier().padding(top = 16.dp))
+        }
         if (state.feedError != null && (state.feed.isEmpty() || !state.feedHasMore)) item(key = "feed-error") {
             Row(motionModifier().fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(state.feedError, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))

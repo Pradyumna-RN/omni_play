@@ -518,10 +518,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 if (revision != recommendationRevision || request != feedRevision) return@launch
                 // Music Home does not fetch regular YouTube Home, where YouTube puts its paused
                 // history notice. Probe it once when the personalized Quick picks shelf is missing.
-                val paused = feed.historyPaused || (engine == RecommendationEngine.YOUTUBE &&
-                    feed.sections.none { it.title.contains("quick pick", ignoreCase = true) } &&
-                    runCatching { youtube.historyStatus() }.getOrDefault(false))
-                val shown = feed.copy(historyPaused = paused)
+                val status = if (engine == RecommendationEngine.YOUTUBE &&
+                    feed.sections.none { it.title.contains("quick pick", ignoreCase = true) })
+                    runCatching { youtube.historyStatus() }.getOrDefault(false) else false
+                val shown = feed.copy(historyPaused = feed.historyPaused || status)
                 // YouTube's Music category page is videos-only. Append the mixes/playlists shelves
                 // from the general home feed as a section below the videos, so the Music tab shows
                 // videos first and mixes underneath (like the official YouTube Music tab).
