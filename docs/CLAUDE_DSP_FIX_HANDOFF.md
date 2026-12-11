@@ -118,7 +118,7 @@ Do not dismiss a confirmed multichannel failure as expected stereo bypass.
 
 Some table entries share their preceding package directory; resolve those names
 within that directory. Native build/replacement instructions are in
-[decoder-ffmpeg/README.md](decoder-ffmpeg/README.md) and [dsp/README.md](dsp/README.md).
+[decoder-ffmpeg/README.md](../decoder-ffmpeg/README.md) and [dsp/README.md](../dsp/README.md).
 The original renderer source is in a separate private repository. Never copy its
 implementation, coefficient definitions, secrets or keys into this public repo.
 

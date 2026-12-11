@@ -15,7 +15,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import labs.rtensor.music.data.AccentChoice
+import labs.rtensor.music.auth.GoogleProfile
 import labs.rtensor.music.data.AccountState
 import labs.rtensor.music.data.FeedEntry
 import labs.rtensor.music.data.FeedSection
@@ -61,6 +61,7 @@ class ControlInventoryTest {
     private val album = FeedEntry("MPREb_fixture", "Late Windows", "Serein", "", "album", "MPREb_fixture", "")
     private val song = FeedEntry(third.id, third.title, third.artist, "", "song", "", "ccccccccccc")
     private val artist = FeedEntry("UC_fixture", "Serein", "Artist", "", "artist", "UC_fixture", "")
+    private val profile = GoogleProfile("fixture-subject", "listener@example.test", "Fixture listener")
 
     /** Every callback MusicApp exposes, recorded with its arguments. */
     private val calls = mutableListOf<String>()
@@ -77,7 +78,7 @@ class ControlInventoryTest {
             onSeek = { rec("onSeek", it) }, onSave = { rec("onSave", it) },
             onTheme = { rec("onTheme", it) },
             onAccent = { rec("onAccent", it.wire) },
-            onOpenLocal = { rec("onOpenLocal") }, onChooseMasters = { rec("onChooseMasters") }, onClearMasters = { rec("onClearMasters") },
+            onOpenLocal = { rec("onOpenLocal") }, onChooseMasters = { rec("onChooseMasters") }, onImportFolder = { rec("onImportFolder") }, onExportDownloads = { rec("onExportDownloads") }, onClearMasters = { rec("onClearMasters") },
             onConnectSource = { p, pr, u, t -> rec("onConnectSource", p, pr, u, t) }, onRemoveSource = { rec("onRemoveSource", it) },
             onConnectTidal = { rec("onConnectTidal") }, onDisconnectTidal = { rec("onDisconnectTidal") }, onCancelTidal = { rec("onCancelTidal") },
             onConnectApple = { rec("onConnectApple") }, onNativeApple = { rec("onNativeApple") },
@@ -88,10 +89,7 @@ class ControlInventoryTest {
             onRetryCollection = { rec("onRetryCollection") },
             onConnect = { rec("onConnect") }, onWebSignIn = { rec("onWebSignIn") }, onDisconnect = { rec("onDisconnect") },
             onCancelConnect = { rec("onCancelConnect") }, onRefreshExplore = { rec("onRefreshExplore") },
-            onSwitchYouTubeAccount = { rec("onSwitchYouTubeAccount", it) }, onRemoveYouTubeAccount = { rec("onRemoveYouTubeAccount", it) },
-            onRenameYouTubeAccount = { id, label -> rec("onRenameYouTubeAccount", id, label) }, onDefaultYouTubeAccount = { rec("onDefaultYouTubeAccount", it) },
-            onSwitchSpotifyAccount = { rec("onSwitchSpotifyAccount", it) }, onRemoveSpotifyAccount = { rec("onRemoveSpotifyAccount", it) },
-            onRenameSpotifyAccount = { id, label -> rec("onRenameSpotifyAccount", id, label) }, onDefaultSpotifyAccount = { rec("onDefaultSpotifyAccount", it) },
+            onGoogleSignIn = { rec("onGoogleSignIn") }, onGoogleSignOut = { rec("onGoogleSignOut") }, onCancelGoogle = { rec("onCancelGoogle") },
             onCheckUpdates = { rec("onCheckUpdates") }, onDownloadUpdate = { rec("onDownloadUpdate") }, onInstallUpdate = { rec("onInstallUpdate") },
             onAutoplay = { rec("onAutoplay", it) }, onTrackHistory = { rec("onTrackHistory", it) },
             onRemovePlay = { rec("onRemovePlay", it.track) }, onRefreshForYou = { rec("onRefreshForYou") },
@@ -260,7 +258,7 @@ class ControlInventoryTest {
     @Test fun inventorySettingsSignedOut() = assertEveryControlWorks(inventory("11-settings-signed-out", base(), "settings"))
 
     @Test fun inventorySettingsSignedInEverything() = assertEveryControlWorks(inventory("12-settings-signed-in",
-        base().copy(account = AccountState(connected = true, name = "Listener"),
+        base().copy(googleProfile = profile, account = AccountState(connected = true, name = "Listener"),
             spotifyAccount = AccountState(connected = true, name = "Spot"), recommendationEngine = RecommendationEngine.SPOTIFY,
             tidalAccount = AccountState(connected = true), appleAccount = labs.rtensor.music.apple.AppleAccountState(connected = true),
             playbackSources = listOf(SourceSummary("s1", "Home server", "Apple Music", "Gateway")),
@@ -276,7 +274,7 @@ class ControlInventoryTest {
         playing.copy(error = "YouTube rejected the audio stream (HTTP 403).", errorDiagnostic = "probe 403"), "home"))
 
     @Test fun inventoryAccountConnecting() = assertEveryControlWorks(inventory("15-settings-connecting",
-        base().copy(account = AccountState(connecting = true), spotifyAccount = AccountState(connecting = true),
+        base().copy(googleProfile = profile, account = AccountState(connecting = true), spotifyAccount = AccountState(connecting = true),
             update = UpdateState(apkPath = "/x.apk", message = "Verified update. Ready to install.")), "settings"))
 
     // Soft (the 0.3.31 design) keeps every control working.
@@ -299,7 +297,7 @@ class ControlInventoryTest {
         base().copy(look = labs.rtensor.music.data.LookChoice.SOFT, explore = listOf(FeedSection("Fresh discoveries", listOf(album, song, artist)))), "explore"))
 
     @Test fun inventorySoftSettings() = assertEveryControlWorks(inventory("22-soft-settings",
-        base(theme = "dark").copy(look = labs.rtensor.music.data.LookChoice.SOFT, account = AccountState(connected = true, name = "Listener"),
+        base(theme = "dark").copy(look = labs.rtensor.music.data.LookChoice.SOFT, googleProfile = profile, account = AccountState(connected = true, name = "Listener"),
             update = UpdateState(release = AppRelease("9.9.9", "https://example.test/a.apk", "https://example.test/a.sha", "a.apk", 1), message = "Version 9.9.9 is available."),
             playEvents = events, history = listOf(track, other), developerOptions = true), "settings"))
 
@@ -333,24 +331,13 @@ class ControlInventoryTest {
     private fun headerBack() { compose.onNodeWithContentDescription("Back").performClick(); compose.waitForIdle() }
     private fun tab(name: String) { compose.onNode(hasContentDescription(name) and hasClickAction()).performClick(); compose.waitForIdle() }
 
-    /** Which screen is on top, read from its distinctive tabs or header caption. */
+    /** Which screen is on top, read from its title or header caption. */
     private fun screen(): String {
-        fun hasTextNode(name: String) = compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty()
-        fun hasTab(name: String) = compose.onAllNodes(androidx.compose.ui.test.hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).fetchSemanticsNodes().isNotEmpty()
-        val shown = buildSet {
-            // Explore and Library are named by their tabs; Settings and detail pages by the header.
-            if (hasTab("For you")) add("explore")
-            if (hasTab("Saved")) add("library")
-            if (hasTextNode("Now playing")) add("now")
-            if (hasTextNode("Collection")) add("collection")
-            if (hasTextNode("Settings")) add("settings")
-            if (hasTextNode("Your feed")) add("provider-feed")
-            if (hasTextNode("Browse music")) add("feed-section")
-        }
-        if (shown.size == 1) return shown.single()
-        if (shown.isNotEmpty()) assertEquals("Exactly one screen should be shown, saw $shown", 1, shown.size)
-        // No distinctive chrome left: this is Home (the default tab).
-        return "home"
+        val titles = mapOf("Room to listen" to "home", "Back to your music" to "home", "For your ears" to "home",
+            "Explore" to "explore", "Library" to "library", "Settings" to "settings", "Now playing" to "now", "Collection" to "collection")
+        val shown = titles.filterKeys { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }.values.toSet()
+        assertEquals("Exactly one screen should be shown, saw $shown", 1, shown.size)
+        return shown.single()
     }
 
     @Test fun headerAndNavigationControlsGoWhereTheyPromise() {
@@ -628,19 +615,24 @@ class ControlInventoryTest {
 
     @Test fun accountButtonsMapToTheRightSignInActions() {
         host(base(), "settings")
-        compose.onNodeWithText("Connect YouTube").performScrollTo().performClick()
+        compose.onNodeWithText("Sign in with Google").performScrollTo().performClick()
         compose.onNodeWithText("Sign in using browser").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(listOf("onConnect()", "onWebSignIn()"), calls) }
-        host(base().copy(account = AccountState(connecting = true)), "settings")
+        compose.runOnIdle { assertEquals(listOf("onGoogleSignIn()", "onWebSignIn()"), calls) }
+        host(base().copy(account = AccountState(connected = true, name = "L")), "settings")
+        compose.onNodeWithText("Change account").performScrollTo().performClick()
+        compose.onNodeWithText("Sign out").performScrollTo().performClick()
+        compose.onNodeWithText("Link Google account").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf("onConnect()", "onDisconnect()", "onGoogleSignIn()"), calls) }
+        host(base().copy(googleProfile = profile, account = AccountState(connecting = true)), "settings")
         compose.onNodeWithText("Cancel sign-in").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf("onCancelConnect()"), calls) }
     }
 
     @Test fun providerAccountButtonsInTheSourcesEditor() {
         host(base().copy(tidalAccount = AccountState(connected = true), appleAccount = labs.rtensor.music.apple.AppleAccountState(connected = true),
-            spotifyAccount = AccountState(connected = true, name = "S", accounts = listOf(labs.rtensor.music.data.ProviderAccountSummary("p1", "Personal", "S", true)), activeId = "p1"), playbackSources = listOf(SourceSummary("s1", "Home server", "Apple Music", "Gateway"))), "settings")
-        compose.settingsTab("Account")
-        compose.onNodeWithText("Sign out current").performScrollTo().performClick()
+            spotifyAccount = AccountState(connected = true, name = "S"), playbackSources = listOf(SourceSummary("s1", "Home server", "Apple Music", "Gateway"))), "settings")
+        compose.settingsTab("Playback")
+        compose.onNodeWithText("Disconnect Spotify").performScrollTo().performClick()
         compose.settingsTab("Sources")
         compose.onNodeWithText("Playback sources").performScrollTo().performClick()
         compose.onNodeWithText("Sign in · AAC stereo").performScrollTo().performClick()

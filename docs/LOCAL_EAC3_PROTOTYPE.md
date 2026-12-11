@@ -70,6 +70,6 @@ GPL/nonfree components disabled. The release includes the complete corresponding
 decoder source archive and the public Music source. No Tryptify, Cavern or NextLib
 implementation is copied. No proprietary DMR source or coefficients are included.
 
-See [decoder build/replacement instructions](decoder-ffmpeg/README.md),
+See [decoder build/replacement instructions](../decoder-ffmpeg/README.md),
 [corrected provider research](PROVIDER_ACCESS_RESEARCH.md), and
 [verification results](VERIFICATION.md).

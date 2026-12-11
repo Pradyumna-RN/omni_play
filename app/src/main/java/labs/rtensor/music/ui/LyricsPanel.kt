@@ -14,7 +14,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import labs.rtensor.music.data.LyricLine
+import labs.rtensor.music.data.SyncedLyricsSource
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.unit.Dp
+import labs.rtensor.music.data.TranslatedLyrics
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,6 +41,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +66,81 @@ import labs.rtensor.music.data.Lyrics
 import labs.rtensor.music.data.Source
 import labs.rtensor.music.data.Track
 
+/** How long the lyrics wait after the reader stops scrolling before they return to the current line. */
+private const val FollowPauseMs = 2500L
+
+/** The Original / English choice is one setting for every song, remembered across sessions. */
+private const val LyricsPrefs = "lyrics_prefs"
+
+/** Writes lyrics in English letters: (track id, text). Provided by the app; the default does nothing. */
+internal val LocalLyricsTranslate = staticCompositionLocalOf<suspend (String, String) -> TranslatedLyrics?> { { _, _ -> null } }
+
+/** Time-synced lyrics for a song: (track). Provided by the app; the default has none. */
+internal val LocalSyncedLyrics = staticCompositionLocalOf<suspend (Track) -> List<LyricLine>> { { emptyList() } }
+
+/**
+ * The height of the area the lyrics can use, when the screen pins the player and scrolls only what is
+ * below it. The lyric window then fills that area (under the Lyrics row and the Original / English
+ * chips) instead of guessing from the screen height, so the current line is always on screen.
+ */
+internal val LocalLyricsViewport = compositionLocalOf<Dp?> { null }
+
+/** Space the Lyrics row and the Original / English chips take above the lyric window. */
+private val LyricsHeaderHeight = 120.dp
+
+/**
+ * Lyrics that follow the music: the current line is large and bright, the rest sit back, and the list
+ * glides to keep the current line in view. Tapping a line jumps the song there. Dragging the list
+ * pauses the following until the next line begins.
+ */
+@Composable
+private fun SyncedLyricsView(lines: List<LyricLine>, positions: StateFlow<Long>?, onSeek: (Long) -> Unit, reduced: Boolean) {
+    // The live playback clock; only the current line is derived from it, so the list recomposes when a line changes, not on every tick.
+    val clock = (positions ?: remember { MutableStateFlow(0L) }).collectAsState()
+    val active by remember(lines) { derivedStateOf { SyncedLyricsSource.activeIndex(lines, clock.value) } }
+    val list = rememberLazyListState()
+    // A window sized to the phone (never a thin strip), with padding of half its height so the current
+    // line rests in the middle, with the previous and next lines visible around it.
+    val viewport = LocalLyricsViewport.current
+    val height = if (viewport != null) (viewport - LyricsHeaderHeight).coerceIn(200.dp, 520.dp)
+        else (LocalConfiguration.current.screenHeightDp * .42f).coerceIn(240f, 440f).dp
+    // The current line rests a little above the middle, so the next lines show below it.
+    val topPadding = height * .20f
+    val bottomPadding = (height - topPadding - 40.dp).coerceAtLeast(0.dp)
+    val current by rememberUpdatedState(active)
+    var programmatic by remember { mutableStateOf(false) }
+    var touchedAt by remember { mutableLongStateOf(0L) }
+    suspend fun follow() {
+        val index = current
+        if (index < 0) return
+        programmatic = true
+        try { if (reduced) list.scrollToItem(index) else list.animateScrollToItem(index) }
+        finally { programmatic = false }
+    }
+    // The list follows each new line, unless the reader is looking around: then it waits, and the
+    // idle effect below brings the current line back, so it never stays stranded on an old line.
+    LaunchedEffect(active, lines) {
+        if (list.isScrollInProgress || System.currentTimeMillis() - touchedAt < FollowPauseMs) return@LaunchedEffect
+        follow()
+    }
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress }.collectLatest { moving ->
+            if (moving) { if (!programmatic) touchedAt = System.currentTimeMillis() }
+            else if (!programmatic && touchedAt != 0L) { delay(FollowPauseMs); follow() }
+        }
+    }
+    LazyColumn(Modifier.fillMaxWidth().height(height), state = list, contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding)) {
+        itemsIndexed(lines, key = { i, line -> "$i:${line.timeMs}" }) { i, line ->
+            val distance = if (active < 0) 2 else kotlin.math.abs(i - active)
+            val alpha by animateFloatAsState(if (distance == 0) 1f else if (distance == 1) .55f else .35f, tween(if (reduced) 0 else 320), label = "lyric-alpha")
+            val scale by animateFloatAsState(if (distance == 0) 1f else .88f, tween(if (reduced) 0 else 320), label = "lyric-scale")
+            Text(line.text, Modifier.fillMaxWidth().clickable(role = Role.Button) { onSeek(line.timeMs) }.padding(vertical = 8.dp)
+                .graphicsLayer { this.alpha = alpha; scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, .5f) },
+                fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        }
+    }
+}
+
 private sealed interface LyricsLoad {
     data object Loading : LyricsLoad
     data class Done(val lyrics: Lyrics) : LyricsLoad
@@ -51,9 +152,13 @@ private sealed interface LyricsLoad {
  * it fetches the words once per song. Songs from other sources have none, so the row is not shown.
  */
 @Composable
-internal fun LyricsPanel(track: Track, onLyrics: suspend (Track) -> Lyrics?, reduced: Boolean, modifier: Modifier = Modifier) {
+internal fun LyricsPanel(track: Track, onLyrics: suspend (Track) -> Lyrics?, reduced: Boolean, modifier: Modifier = Modifier,
+    positions: StateFlow<Long>? = null, onSeek: (Long) -> Unit = {}, onOpenChange: (Boolean) -> Unit = {}) {
     if (track.source != Source.YOUTUBE) return
     var open by rememberSaveable { mutableStateOf(false) }
+    // The screen is told when the lyrics open or close, so it can give them room (smaller cover, scrolled into view).
+    val openChanged by rememberUpdatedState(onOpenChange)
+    LaunchedEffect(open) { openChanged(open) }
     var attempt by remember { mutableIntStateOf(0) }
     var load by remember(track.id) { mutableStateOf<LyricsLoad>(LyricsLoad.Loading) }
     LaunchedEffect(track.id, open, attempt) {
@@ -63,7 +168,19 @@ internal fun LyricsPanel(track: Track, onLyrics: suspend (Track) -> Lyrics?, red
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { LyricsLoad.Failed }
     }
+    // Time-synced lines, when the open lyrics library has this song. They replace the plain text and follow the music.
+    val loadSynced = LocalSyncedLyrics.current
+    var synced by remember(track.id) { mutableStateOf<List<LyricLine>>(emptyList()) }
+    LaunchedEffect(track.id, open) {
+        if (!open || synced.isNotEmpty()) return@LaunchedEffect
+        synced = try { loadSynced(track) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+    }
     val scheme = MaterialTheme.colorScheme
+    // Original or English (romanised) is one choice for every song, kept across sessions and changeable here at any time.
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(LyricsPrefs, android.content.Context.MODE_PRIVATE) }
+    var english by remember { mutableStateOf(prefs.getBoolean("english", false)) }
+    fun choose(value: Boolean) { english = value; prefs.edit().putBoolean("english", value).apply() }
     Column(modifier.fillMaxWidth().animateContentSize(tween(if (reduced) 0 else 240))) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
             .semantics { contentDescription = if (open) "Hide lyrics" else "Show lyrics" },
@@ -71,15 +188,51 @@ internal fun LyricsPanel(track: Track, onLyrics: suspend (Track) -> Lyrics?, red
             Text("Lyrics", Modifier.semantics { heading() }, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scheme.onBackground)
             Icon(if (open) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown, null, tint = scheme.onSurfaceVariant)
         }
+        if (open) {
+            Row(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!english, { choose(false) }, label = { Text("Original") })
+                FilterChip(english, { choose(true) }, label = { Text("English") })
+            }
+        }
         if (open) when (val state = load) {
             LyricsLoad.Loading -> HumSpinner(Modifier.padding(vertical = 16.dp).size(22.dp))
             LyricsLoad.Failed -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Couldn’t load lyrics.", fontSize = 14.sp, color = scheme.onSurfaceVariant)
                 TextButton(onClick = { attempt++ }) { Text("Try again") }
             }
-            is LyricsLoad.Done -> if (state.lyrics.available) {
-                Text(state.lyrics.text, Modifier.padding(top = 4.dp), fontSize = 17.sp, lineHeight = 27.sp, color = scheme.onBackground)
-                if (state.lyrics.source.isNotBlank()) Text(state.lyrics.source, Modifier.padding(top = 12.dp), fontSize = 12.sp, lineHeight = 16.sp, color = scheme.onSurfaceVariant)
+            is LyricsLoad.Done -> if (state.lyrics.available || synced.isNotEmpty()) {
+                // YouTube Music has one version, in the language the song was written in. English is the same
+                // words in English letters ("nanu"), fetched only when asked for and remembered for the song.
+                val translate = LocalLyricsTranslate.current
+                var translation by remember(track.id) { mutableStateOf<TranslatedLyrics?>(null) }
+                var translating by remember(track.id) { mutableStateOf(false) }
+                var translateFailed by remember(track.id) { mutableStateOf(false) }
+                var tries by remember(track.id) { mutableIntStateOf(0) }
+                val sourceText = if (synced.isNotEmpty()) synced.joinToString("\n") { it.text } else state.lyrics.text
+                LaunchedEffect(track.id, english, tries, sourceText) {
+                    if (!english) return@LaunchedEffect
+                    translating = true; translateFailed = false
+                    try { translation = translate(track.id + ":" + sourceText.hashCode(), sourceText) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { translateFailed = true }
+                    translating = false
+                }
+                val shown = if (english) translation?.text else state.lyrics.text
+                // English lines keep the original's timing when the result came back line for line.
+                val englishLines = translation?.text?.lines()?.filter { it.isNotBlank() }
+                val timed = if (synced.isEmpty()) emptyList() else if (!english) synced
+                    else if (englishLines != null && englishLines.size == synced.size) synced.mapIndexed { i, line -> LyricLine(line.timeMs, englishLines[i]) } else emptyList()
+                when {
+                    timed.isNotEmpty() -> SyncedLyricsView(timed, positions, onSeek, reduced)
+                    english && translating -> HumSpinner(Modifier.padding(vertical = 16.dp).size(22.dp))
+                    english && translateFailed -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Couldn’t write these lyrics in English.", fontSize = 14.sp, color = scheme.onSurfaceVariant)
+                        TextButton(onClick = { tries++ }) { Text("Try again") }
+                    }
+                    shown != null -> Text(shown, Modifier.padding(top = 8.dp), fontSize = 17.sp, lineHeight = 27.sp, color = scheme.onBackground)
+                }
+                if (english && shown != null && translation?.sourceLanguage == "en") Text("These lyrics are already in English.",
+                    Modifier.padding(top = 12.dp), fontSize = 12.sp, lineHeight = 16.sp, color = scheme.onSurfaceVariant)
                 Spacer(Modifier.size(8.dp))
             } else Text("No lyrics for this song.", Modifier.padding(vertical = 8.dp), fontSize = 14.sp, color = scheme.onSurfaceVariant)
         }

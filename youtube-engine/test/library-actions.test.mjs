@@ -1,17 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLibraryActions, libraryPlaylistOptions, playlistOptions, searchSuggestions } from '../src/library-actions.mjs';
+import { createLibraryActions, playlistOptions, searchSuggestions } from '../src/library-actions.mjs';
 
 const choice = (id, contains = 'NONE') => ({ playlistAddToOptionRenderer: { playlistId: id, title: { simpleText: id }, containsSelectedVideos: contains, privacy: 'PRIVATE' } });
-const newPlaylistTile = { musicTwoRowItemRenderer: { title: { simpleText: 'New playlist' }, navigationEndpoint: { createPlaylistEndpoint: {} } } };
-const gridItem = (id, title, owned = false) => ({ musicTwoRowItemRenderer: {
-  title: { runs: [{ text: title }] },
-  navigationEndpoint: { browseEndpoint: { browseId: `VL${id}`,
-    browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType: 'MUSIC_PAGE_TYPE_PLAYLIST' } } } },
-  ...(owned ? { menu: { menuRenderer: { items: [{ menuNavigationItemRenderer: {
-    navigationEndpoint: { playlistEditorEndpoint: { playlistId: id } } } }] } } } : {}),
-} });
-const libraryGrid = (...items) => ({ contents: [{ gridRenderer: { items } }] });
 function fixture() {
   const requests = [];
   const api = {
@@ -30,32 +21,13 @@ function fixture() {
 test('playlist picker preserves provider order and membership, excluding duplicate and system lists', () => {
   assert.deepEqual(playlistOptions({ contents: [choice('PLown'), choice('PLalready', 'ALL'), choice('PLown'), choice('WL'), choice('LL')] }).map(p => [p.id, p.contains]), [['PLown', false], ['PLalready', true]]);
 });
-test('library grid lists playlists, tracks ownership, and skips the New playlist tile', () => {
-  const options = libraryPlaylistOptions(libraryGrid(newPlaylistTile, gridItem('PLone', 'One', true), gridItem('PLtwo', 'Two')));
-  assert.deepEqual(options.map(p => [p.id, p.title, p.editable]), [['PLone', 'One', true], ['PLtwo', 'Two', false]]);
-});
-test('playlist listing falls back to the library grid when the dialog answers success with no options', async () => {
-  const requests = [];
-  const api = { session: { logged_in: true }, actions: { execute: async (path, body) => {
-    requests.push({ path, body });
-    return path.endsWith('get_add_to_playlist') ? { success: true, data: { contents: [] } }
-      : { success: true, data: libraryGrid(newPlaylistTile, gridItem('PLone', 'One', true), gridItem('PLtwo', 'Two')) };
-  } } };
-  const result = await createLibraryActions()(api, 'playlists');
-  assert.deepEqual(result.playlists.map(p => [p.id, p.title, p.contains]), [['PLone', 'One', false], ['PLtwo', 'Two', false]]);
-  assert(requests.some(r => r.body.browseId === 'FEmusic_liked_playlists'));
-});
-test('fallback library playlists allow edits only where the grid marks them owned', async () => {
-  const edits = [];
-  const api = { session: { logged_in: true }, actions: { execute: async (path, body) => {
-    if (path.endsWith('get_add_to_playlist')) return { success: true, data: { contents: [] } };
-    if (path.endsWith('edit_playlist')) { edits.push(body); return { success: true, data: { status: 'STATUS_SUCCEEDED' } }; }
-    return { success: true, data: libraryGrid(gridItem('PLone', 'One', true), gridItem('PLtwo', 'Two')) };
-  } } };
-  const call = createLibraryActions();
-  await call(api, 'playlist-rename', { id: 'PLone', title: 'Renamed' });
-  assert.deepEqual(edits.map(e => e.playlistId), ['PLone']);
-  await assert.rejects(call(api, 'playlist-rename', { id: 'PLtwo', title: 'Nope' }), e => e.code === 'PLAYLIST_READ_ONLY');
+test('listing the library works when YouTube refuses an empty song list', async () => {
+  const { api, requests, call } = fixture(); const ok = api.actions.execute;
+  api.actions.execute = async (path, body) => { if (path.endsWith('get_add_to_playlist') && !body.videoIds.length) throw new Error('Request failed with status code 400'); return ok(path, body); };
+  const { playlists } = await call(api, 'playlists');
+  assert.deepEqual(playlists.map(p => [p.id, p.contains]), [['PLown', false], ['PLalready', false]]);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].body.videoIds.length, 1);
 });
 test('account operations require sign-in before making any request', async () => {
   const { api, requests, call } = fixture(); api.session.logged_in = false;

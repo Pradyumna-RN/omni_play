@@ -44,6 +44,8 @@ import labs.rtensor.music.data.YouTubeMetadata
 import labs.rtensor.music.data.needsArtist
 import labs.rtensor.music.data.Track
 import labs.rtensor.music.data.YouTubeSource
+import labs.rtensor.music.auth.GoogleProfile
+import labs.rtensor.music.auth.GoogleProfileStore
 import labs.rtensor.music.data.AccountState
 import labs.rtensor.music.data.FeedEntry
 import labs.rtensor.music.data.FeedSection
@@ -61,7 +63,6 @@ import labs.rtensor.music.playback.PlayerTransport
 import labs.rtensor.music.playback.RadioQueue
 import labs.rtensor.music.sources.*
 import labs.rtensor.music.recommendations.RecommendationEngine
-import labs.rtensor.music.ui.feedSongs
 import labs.rtensor.music.spotify.SpotifyRecommendations
 import labs.rtensor.music.spotify.SpotifyTrackMatcher
 
@@ -69,6 +70,7 @@ object ErrorOrigin { const val PLAYBACK = "playback"; const val SEARCH = "search
 
 data class MusicState(
     val importMessage: String? = null,
+    val exportMessage: String? = null,
     val current: Track? = null,
     val loadingTrack: Track? = null,
     val playing: Boolean = false,
@@ -109,6 +111,9 @@ data class MusicState(
     /** What produced [error], so Retry repeats that: [ErrorOrigin.SEARCH], [ErrorOrigin.COLLECTION] or [ErrorOrigin.PLAYBACK]. */
     val errorOrigin: String = "",
     val account: AccountState = AccountState(),
+    val googleProfile: GoogleProfile? = null,
+    val googleBusy: Boolean = false,
+    val googleError: String? = null,
     val feed: List<FeedSection> = emptyList(),
     val feedBusy: Boolean = false,
     val feedAppending: Boolean = false,
@@ -123,26 +128,14 @@ data class MusicState(
     /** The provider has exhausted its continuation. */
     val feedEnded: Boolean = false,
     val feedError: String? = null,
-    /** YouTube videos only: the "Music" and "Podcasts" rows under the FYP rail, fetched via YouTube's own chips. */
-    val videoMusicRow: List<Track> = emptyList(),
-    val videoPodcastRow: List<Track> = emptyList(),
     /** False when an account is connected but YouTube answered the feed as signed out. */
     val feedPersonalized: Boolean = true,
-    /** YouTube replaced the Home shelves with its "watch history is paused" notice. */
-    val homeHistoryPaused: Boolean = false,
     val playEvents: List<PlayEvent> = emptyList(),
     val forYou: List<Track> = emptyList(),
     val forYouBusy: Boolean = false,
     val autoplay: Boolean = true,
     val radioLoading: Boolean = false,
     val radioError: String? = null,
-    /** Seconds left on the auto-start of the next track (null = not pending). */
-    val nextAutoplayCountdown: Int = 0,
-    val nextAutoplayTitle: String = "",
-    /** The recording the end screen is offering; the current item is still the one that just ended. */
-    val nextAutoplayTrack: Track? = null,
-    /** true while the video player is in its fullscreen dialog window. */
-    val nextAutoplayFullScreen: Boolean = false,
     val trackHistory: Boolean = true,
     val explore: List<FeedSection> = emptyList(),
     val exploreBusy: Boolean = false,
@@ -167,35 +160,23 @@ data class MusicState(
     /** Songs saved on this device (newest first), and progress 0..1 (-1 waiting) of those being fetched. */
     val downloads: List<labs.rtensor.music.data.DownloadedSong> = emptyList(),
     val downloading: Map<String, Float> = emptyMap(),
-    /** Smart Downloads: keep favourites and recommendations ready offline, up to a max of songs. */
-    val smartDownloads: Boolean = false,
-    val smartDownloadsMax: Int = 20,
-    val smartDownloadsBusy: Boolean = false,
-    val smartDownloadsMessage: String? = null,
-    /** Prefer the video surface for YouTube-source playback; false keeps the thumbnail and audio-only resolution. */
-    val videoPlayback: Boolean = true,
-    /** Height ceiling requested from YouTube for the video picture; 0 is Auto. */
-    val videoQuality: Int = 0,
 ) { val downloadedKeys: Set<String> get() = downloads.mapTo(HashSet()) { it.track.libraryKey() }
     val playlistBusy: Boolean get() = playlistLoading || playlistMutating }
 
 @UnstableApi
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
-    private val youtube = YouTubeSource(application)
-    /** The profile whose history, last play and car Home this instance shows. */
-    private var historyScope: String = youtube.runtime.account.value.activeId
-    private val library = LibraryStore(application).apply { accountScope = historyScope; migrateHistory(historyScope) }
-    private var listening = ListeningHistory.forScope(application, historyScope)
+    private val library = LibraryStore(application)
+    private val listening = ListeningHistory(application)
     private val initialEvents = listening.events.also { library.reconcileImports(it.map { event -> event.track }) }
+    private val googleProfiles = GoogleProfileStore(application)
+    private val youtube = YouTubeSource(application)
     private val devicePlaylists = labs.rtensor.music.data.DevicePlaylists(application)
     private val youtubePlaylists = labs.rtensor.music.data.YouTubePlaylists(youtube.runtime::call)
     private var playlistEpoch = 0L
     private var playlistsJob: Job? = null
     private var playlistJob: Job? = null
     private var playlistMutation: Job? = null
-    private val searchSuggestions by lazy { SearchSuggestions(viewModelScope, { query ->
-        youtube.suggestions(query, mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO)
-    }, publish = { query, suggestions, busy ->
+    private val searchSuggestions by lazy { SearchSuggestions(viewModelScope, youtube::suggestions, publish = { query, suggestions, busy ->
         mutable.update { if (it.query == query) it.copy(suggestions = suggestions, suggestionsBusy = busy) else it }
     }) }
     private val updater = GitHubUpdater(application)
@@ -211,16 +192,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val routes = mutableMapOf<String, PlaybackRoute>()
     private fun route(track: Track) = routes.getOrPut(track.id) { PlaybackRoute.choose(track, masters.entries.filterNot { it.uri in library.removedLocalUris }) }
     private val mutable = MutableStateFlow(MusicState(
-        saved = library.tracks("saved"), history = library.tracks("history"),
+        saved = library.tracks("saved"), history = library.tracks("history"), googleProfile = googleProfiles.load(),
         theme = library.theme, accent = library.accent, look = library.look, reducedMotion = library.reducedMotion, playEvents = initialEvents.filterNot { library.isRemoved(it.track) },
         developerOptions = library.developerOptions,
         recommendationEngine = library.recommendationEngine,
         spotifyAccount = spotify.state.value,
         autoplay = library.autoplay, trackHistory = library.trackHistory,
-        smartDownloads = library.smartDownloads,
-        smartDownloadsMax = library.smartDownloadsMax,
-        videoPlayback = library.videoPlayback,
-        videoQuality = library.videoQuality,
         mastersSummary = if (masters.accessLost) MASTERS_ACCESS_LOST else summary(masters.entries, masters.folder != null),
         playbackSources = sources.settings.connections.value.map { it.summary() },
     ))
@@ -228,8 +205,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val mutablePosition = MutableStateFlow(0L)
     val playbackPosition = mutablePosition.asStateFlow()
     val audioLevels = AudioPipeline.levels
-    /** The connected player for the video surface when the YouTube video source is playing. */
-    val player: Player? get() = controller
     fun setMetering(enabled: Boolean) { AudioPipeline.setMetering(enabled && mutable.value.developerOptions) }
     fun developerOptions(enabled: Boolean) {
         library.developerOptions = enabled
@@ -245,13 +220,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var feedRevision = 0L
     private var collectionJob: Job? = null
     private var exploreJob: Job? = null
-    private var videoRowsJob: Job? = null
-    private var nextAutoplayJob: Job? = null
-    private var nextAutoplayTrackId: String? = null
-    /** true when the current item has already ended and Play/timer must step to the next item. */
-    private var nextAutoplayAdvance = false
-    /** Last media item index whose end the fallback ticker already handled. */
-    private var endedItemIndex = -1
     private var radio: RadioQueue? = null
     private var forYouJob: Job? = null
     private var mastersJob: Job? = null
@@ -265,10 +233,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
     /** A song chosen before the player connected; it starts as soon as the controller is ready. */
     private var pendingPlay: Pair<Track, List<Track>>? = null
-    private var resumePending: Pair<Track, List<Track>>? = null
-    private var resumePositionMs = 0L
-    private var resumeApplied = false
-    private var lastSavedRestoreMs = 0L
     private var reconnects = 0
     private var cleared = false
 
@@ -282,20 +246,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             syncPlayer()
             if (playbackState == Player.STATE_READY) mutable.update { it.copy(error = null, errorDiagnostic = "") }
         }
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            // The service stops each YouTube video on its final frame instead of advancing.
-            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
-                endedItemIndex = controller?.currentMediaItemIndex ?: -1
-                onVideoItemEnded()
-            }
-        }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            // Pause before the next item renders, so the "Up next" screen never plays under it.
-            if ((reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) &&
-                mutable.value.nextAutoplayFullScreen && mutable.value.autoplay) controller?.playWhenReady = false
             syncPlayer(includeQueue = true)
             radio?.followCurrent()
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) maybeStartNextAutoplay()
             mutable.update { it.copy(error = null, errorDiagnostic = "") }
         }
         override fun onPlayerError(error: PlaybackException) {
@@ -324,7 +277,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         AudioPipeline.selectProcessing(library.processedAudio)
-        resumeFromSavedSession()
         viewModelScope.launch {
             AudioPipeline.state.collect { audio -> mutable.update { it.copy(audioProcessing = audio, routeLabel = currentRoute(audio)) } }
         }
@@ -353,16 +305,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     trackListening(c)
                     // Only the small timeline subtrees observe this clock.
                     mutablePosition.value = c.currentPosition.coerceAtLeast(0)
-                    fallbackVideoEnd(c)
                 }
                 delay(200)
             }
         }
         viewModelScope.launch {
             youtube.runtime.account.collect { account ->
-                val previous = mutable.value.account
-                val changed = account.connected != previous.connected || account.revision != previous.revision
-                val identityChanged = account.activeId != previous.activeId
+                val changed = account.connected != mutable.value.account.connected || account.revision != mutable.value.account.revision
                 if (changed) {
                     playlistEpoch++; playlistsJob?.cancel(); playlistJob?.cancel(); playlistMutation?.cancel()
                     if (mutable.value.playlistImport.visible) playlistImporter.accountChanged()
@@ -370,20 +319,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         playlistsBusy = false, playlistLoading = false, playlistMutating = false, playlistError = null) }
                 }
                 if (changed) collectionHistory.clear()
-                if (identityChanged) {
-                    // History, last play and the car Home belong to one profile. Swap them before
-                    // the feed reload so shelves are not filtered with the previous account's plays.
-                    switchHistoryScope(account.activeId)
-                    recommendationRevision++
-                    videoRowsJob?.cancel(); forYouJob?.cancel()
-                }
-                val wantsYouTube = changed && mutable.value.recommendationEngine != RecommendationEngine.SPOTIFY
-                mutable.update { it.copy(account = account, homeFilters = if (wantsYouTube) emptyList() else it.homeFilters, homeFilter = if (wantsYouTube) null else it.homeFilter, feed = if (wantsYouTube) emptyList() else it.feed, feedContinuations = if (wantsYouTube) emptyList() else it.feedContinuations, feedMore = if (wantsYouTube) emptyList() else it.feedMore,
-                    feedEnded = it.feedEnded && !wantsYouTube, homeHistoryPaused = if (wantsYouTube) false else it.homeHistoryPaused, explore = if (wantsYouTube) emptyList() else it.explore,
-                    forYou = if (identityChanged) emptyList() else it.forYou, forYouBusy = if (identityChanged) false else it.forYouBusy,
-                    videoMusicRow = if (identityChanged) emptyList() else it.videoMusicRow, videoPodcastRow = if (identityChanged) emptyList() else it.videoPodcastRow) }
-                if (wantsYouTube) { clearCarHome(); refreshFeed(); refreshExplore() }
-                if (identityChanged) refreshForYou()
+                val refresh = changed && mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE
+                mutable.update { it.copy(account = account, homeFilters = if (refresh) emptyList() else it.homeFilters, homeFilter = if (refresh) null else it.homeFilter, feed = if (refresh) emptyList() else it.feed, feedContinuations = if (refresh) emptyList() else it.feedContinuations, feedMore = if (refresh) emptyList() else it.feedMore,
+                    feedEnded = it.feedEnded && !refresh, explore = if (refresh) emptyList() else it.explore) }
+                if (refresh) { clearCarHome(); refreshFeed(); refreshExplore() }
             }
         }
         viewModelScope.launch {
@@ -458,12 +397,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         LibraryQueueEdits.reconcile(c, library::isRemoved, library.removedLocalUris + staleMasters, ::mediaItem)
         syncPlayer(includeQueue = true)
         mutable.update { it.copy(playerReady = true, error = it.error?.takeUnless { e -> e == PLAYER_STARTING }) }
-        resumePending?.let { (track, queue) ->
-            resumePending = null
-            start(track, queue, resumePositionMs)
-            // Return paused at the saved position; the user presses play to hear it again.
-            controller?.pause()
-        }
         pendingPlay?.let { (track, queue) -> pendingPlay = null; play(track, queue) }
     }
 
@@ -494,21 +427,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val revision = recommendationRevision
         val engine = mutable.value.recommendationEngine
         val filter = mutable.value.homeFilter
-        // The video source defaults to YouTube's Music category. The regular Home feed (All) is one tap
-        // away in the chips; keep the original Music tab as the default entry point.
-        val engineFilters = mutable.value.homeFilters
-        val defaultMusic = engine == RecommendationEngine.YOUTUBE_VIDEO && filter == null && engineFilters.isEmpty() && mutable.value.feed.isEmpty()
-        val musicTab = engine == RecommendationEngine.YOUTUBE_VIDEO && (defaultMusic || filter?.equals("music", ignoreCase = true) == true)
-        if (defaultMusic) mutable.update { it.copy(homeFilter = "Music") }
         val request = ++feedRevision
         feedJob = viewModelScope.launch {
             mutable.update { it.copy(feedBusy = true, feedAppending = more, feedError = null) }
             try {
-                val fetch: suspend (Boolean) -> HomeFeed = { next -> when (engine) {
-                    RecommendationEngine.SPOTIFY -> spotify.home()
-                    RecommendationEngine.YOUTUBE_VIDEO -> youtube.homeVideos(next, if (musicTab) filter ?: "Music" else filter)
-                    else -> youtube.home(next, filter)
-                } }
+                val fetch: suspend (Boolean) -> HomeFeed = { next -> if (engine == RecommendationEngine.SPOTIFY) spotify.home() else youtube.home(next, filter) }
                 if (more) {
                     val added = loadMoreHomeFeed(mutable.value) { fetch(true) }
                     if (revision == recommendationRevision && request == feedRevision) mutable.update { it.withMoreHomeFeed(added).copy(feedBusy = false, feedAppending = false) }
@@ -516,72 +439,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val feed = fetch(false)
                 if (revision != recommendationRevision || request != feedRevision) return@launch
-                // Music Home does not fetch regular YouTube Home, where YouTube puts its paused
-                // history notice. Probe it once when the personalized Quick picks shelf is missing.
-                val status = if (engine == RecommendationEngine.YOUTUBE &&
-                    feed.sections.none { it.title.contains("quick pick", ignoreCase = true) })
-                    runCatching { youtube.historyStatus() }.getOrDefault(false) else false
-                val shown = feed.copy(historyPaused = feed.historyPaused || status)
-                // YouTube's Music category page is videos-only. Append the mixes/playlists shelves
-                // from the general home feed as a section below the videos, so the Music tab shows
-                // videos first and mixes underneath (like the official YouTube Music tab).
-                var generalFilters: List<String> = emptyList()
-                val sections = if (musicTab) {
-                    val mixes = try { youtube.homeVideos(false, null, standalone = true) } catch (_: Exception) { null }
-                    generalFilters = mixes?.filters.orEmpty()
-                    val mixSections = mixes?.sections?.filter { it.items.any { it.kind == "playlist" } } ?: emptyList()
-                    feed.sections + mixSections
-                } else feed.sections
-                // YouTube's category page sometimes omits the chip bar entirely. The unfiltered
-                // Home fetched above for mixes always carries it, so the tabs never disappear just
-                // because the default Music page left them out.
-                // Prefer YouTube's own chip list. A placeholder kept only to remember that the
-                // listener picked "All" must never replace real filters when they do arrive.
-                val filters = feed.filters.ifEmpty { generalFilters }.ifEmpty { engineFilters }
-                mutable.update {
-                    val base = it.withHomeFeed(shown.copy(sections = sections), engine == RecommendationEngine.SPOTIFY || !it.account.connected || shown.personalized)
-                        .copy(feedBusy = false, feedAppending = false)
-                    if (musicTab) base.copy(homeFilters = filters, homeFilter = filter ?: "Music") else base.copy(homeFilters = filters)
-                }
-                if (engine == RecommendationEngine.YOUTUBE_VIDEO && !musicTab) refreshVideoRows(revision, feed)
+                mutable.update { it.withHomeFeed(feed, engine == RecommendationEngine.SPOTIFY || !it.account.connected || feed.personalized).copy(feedBusy = false, feedAppending = false) }
                 if (mutable.value.forYou.isEmpty()) refreshForYou()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { if (revision == recommendationRevision && request == feedRevision) mutable.update { it.copy(feedBusy = false, feedAppending = false, feedError = catalogueErrorMessage(e, CatalogueMessages.FEED)) } }
         }
     }
 
-    /** The videos Home's Music and Podcasts rails: separate, stateless fetches of YouTube's own chip-filtered pages. */
-    private fun refreshVideoRows(revision: Long, feed: HomeFeed) {
-        videoRowsJob?.cancel()
-        videoRowsJob = viewModelScope.launch {
-            val musicChip = feed.filters.firstOrNull { it.equals("music", ignoreCase = true) }
-                ?: feed.filters.firstOrNull { it.contains("music", ignoreCase = true) }
-            val podcastChip = feed.filters.firstOrNull { it.contains("podcast", ignoreCase = true) }
-            suspend fun load(chip: String?) = chip?.let {
-                try { youtube.homeVideos(filter = it, standalone = true) }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { null }
-            }
-            val music = load(musicChip)
-            val podcasts = load(podcastChip)
-            if (revision != recommendationRevision) return@launch
-            fun rows(page: HomeFeed?) = page?.sections.orEmpty().flatMap { it.items }
-                .filter { it.videoId.isNotBlank() }.map(FeedEntry::asTrack).distinctBy { it.libraryKey() }.take(30)
-            mutable.update { it.copy(videoMusicRow = rows(music), videoPodcastRow = rows(podcasts)) }
-        }
-    }
     fun homeFilter(value: String?) {
-        if (mutable.value.recommendationEngine != RecommendationEngine.YOUTUBE && mutable.value.recommendationEngine != RecommendationEngine.YOUTUBE_VIDEO) return
-        // The video source's Music tab is its home default even when YouTube returned no chip list.
-        val musicDefault = mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO && value?.equals("music", ignoreCase = true) == true
-        if (value != null && value !in mutable.value.homeFilters && !musicDefault) return
-        mutable.update {
-            if (value == null && it.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO)
-                // An account whose Home came back empty has no chip list. Without this marker the
-                // next refresh would mistake "All" for a first load and force Music back on.
-                it.copy(homeFilter = null, homeFilters = it.homeFilters.ifEmpty { listOf("Music") })
-            else it.copy(homeFilter = value)
-        }
+        if (mutable.value.recommendationEngine != RecommendationEngine.YOUTUBE || value != null && value !in mutable.value.homeFilters) return
+        mutable.update { it.copy(homeFilter = value) }
         refreshFeed()
     }
 
@@ -593,13 +460,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         lyricsCache[track.id] ?: youtube.lyrics(track).also { lyricsCache[track.id] = it }
 
     private val syncedSource = labs.rtensor.music.data.SyncedLyricsSource()
-    /** Time-synced lyrics for the player's animated view; empty when the song has none or the lookup fails. */
-    suspend fun syncedLyrics(track: Track): List<labs.rtensor.music.data.LyricLine> =
-        syncedCache[track.id] ?: syncedSource.find(track).also { syncedCache[track.id] = it }
-    private val translator = labs.rtensor.music.data.LyricsTranslator()
     private val syncedCache = object : LinkedHashMap<String, List<labs.rtensor.music.data.LyricLine>>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<labs.rtensor.music.data.LyricLine>>) = size > 24
     }
+    /** Time-synced lyrics for the player's animated view; empty when the song has none or the lookup fails. */
+    suspend fun syncedLyrics(track: Track): List<labs.rtensor.music.data.LyricLine> =
+        syncedCache[track.id] ?: syncedSource.find(track).also { syncedCache[track.id] = it }
+
+    private val translator = labs.rtensor.music.data.LyricsTranslator()
     private val translationCache = object : LinkedHashMap<String, labs.rtensor.music.data.TranslatedLyrics>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, labs.rtensor.music.data.TranslatedLyrics>) = size > 12
     }
@@ -614,8 +482,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         exploreJob = viewModelScope.launch {
             mutable.update { it.copy(exploreBusy = true, exploreError = null) }
             try {
-                if (engine == RecommendationEngine.SPOTIFY || engine == RecommendationEngine.YOUTUBE_VIDEO) {
-                    val feed = if (engine == RecommendationEngine.SPOTIFY) spotify.home() else youtube.homeVideos()
+                if (engine == RecommendationEngine.SPOTIFY) {
+                    val feed = spotify.home()
                     if (revision == recommendationRevision) mutable.update { it.copy(explore = feed.sections, exploreBusy = false) }
                     return@launch
                 }
@@ -720,33 +588,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         collectionHistory.clear()
         clearCarHome()
         feedJob?.cancel(); exploreJob?.cancel(); forYouJob?.cancel()
-        mutable.update { it.copy(feed = emptyList(), feedContinuations = emptyList(), feedPage = 0, feedAppending = false, feedMore = emptyList(), feedEnded = false, homeFilters = emptyList(), homeFilter = null, homeHistoryPaused = false, explore = emptyList(), forYou = emptyList(), feedHasMore = false,
-            feedError = null, exploreError = null, feedBusy = false, exploreBusy = false, forYouBusy = false,
-            videoMusicRow = emptyList(), videoPodcastRow = emptyList()) }
+        mutable.update { it.copy(feed = emptyList(), feedContinuations = emptyList(), feedPage = 0, feedAppending = false, feedMore = emptyList(), feedEnded = false, homeFilters = emptyList(), homeFilter = null, explore = emptyList(), forYou = emptyList(), feedHasMore = false,
+            feedError = null, exploreError = null, feedBusy = false, exploreBusy = false, forYouBusy = false) }
         radio?.changeProvider()
         refreshFeed(); refreshExplore(); refreshForYou()
     }
     private suspend fun providerRadio(seed: Track, exclude: Collection<String> = emptyList()): List<Track> =
         if (mutable.value.recommendationEngine == RecommendationEngine.SPOTIFY) spotify.radio(seed, exclude)
-        else youtube.radio(seed, exclude, videos = mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO,
-            musicContext = mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE ||
-                mutable.value.homeFilter?.equals("music", ignoreCase = true) == true)
+        else youtube.radio(spotifyMatches.resolve(seed), exclude)
     fun beginSpotifySignIn() { spotify.connecting() }
     /** Every way out of Spotify sign-in leaves a result in Settings: connected, or a reason. */
-    fun completeSpotifySignIn(success: Boolean, problem: String? = null, cookie: String? = null) {
-        if (!success) {
-            spotify.cancel(problem)
-            viewModelScope.launch { spotify.restoreSelected() }
-            return
-        }
+    fun completeSpotifySignIn(success: Boolean, problem: String? = null) {
+        if (!success) { spotify.cancel(problem); return }
         viewModelScope.launch {
-            if (spotify.verify(cookie)) {
+            if (spotify.verify()) {
                 // The account collector may still be queued when verify returns on the main thread.
                 mutable.update { it.copy(spotifyAccount = spotify.state.value) }
-                // Reconnecting while Spotify is already the chosen source leaves the old feed in
-                // place, because switching to the source it already is would do nothing.
-                if (mutable.value.recommendationEngine == RecommendationEngine.SPOTIFY) reloadRecommendations()
-                else recommendationEngine(RecommendationEngine.SPOTIFY)
+                recommendationEngine(RecommendationEngine.SPOTIFY)
             }
         }
     }
@@ -756,75 +614,29 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (mutable.value.collectionEntry?.kind?.startsWith("spotify_") == true) mutable.update { it.copy(collection = emptyList(), collectionBusy = false, collectionHasMore = false) }
         viewModelScope.launch { try { spotify.disconnect() } catch (_: Exception) { /* Other providers remain available. */ } }
     }
+    fun googleSelecting() { mutable.update { it.copy(googleBusy = true, googleError = null) } }
+    fun googleSelected(profile: GoogleProfile): Boolean {
+        val changed = profile.subject != mutable.value.googleProfile?.subject
+        googleProfiles.save(profile)
+        if (changed) disconnectAccount()
+        mutable.update { it.copy(googleProfile = profile, googleBusy = false, googleError = null) }
+        return changed
+    }
+    fun googleSelectionEnded(error: String? = null) { mutable.update { it.copy(googleBusy = false, googleError = error) } }
+    fun forgetGoogleProfile() {
+        googleProfiles.clear(); disconnectAccount()
+        mutable.update { it.copy(googleProfile = null, googleBusy = false, googleError = null) }
+    }
     fun connectAccount() { youtube.runtime.beginSignIn() }
-    private fun stopForAccountChange() {
+    fun disconnectAccount() {
+        // Choosing or forgetting a Google profile also signs YouTube out. Without a YouTube
+        // account there is nothing to remove, so the current song and queue keep playing.
+        if (!youtubeSignOutNeeded(mutable.value.account, youtube.runtime.hasSession())) return
         radio?.reset()
         controller?.stop(); controller?.clearMediaItems()
         mutablePosition.value = 0
         mutable.update { it.copy(current = null, queue = emptyList(), queueIndex = -1, positionMs = 0, durationMs = 0, error = null, errorDiagnostic = "") }
-    }
-    /**
-     * Point local listening data at [scope]. A listen that was open under the previous profile is
-     * saved locally to that profile, never reported to the account that just became active.
-     */
-    private fun switchHistoryScope(scope: String) {
-        if (scope == historyScope) return
-        if (listen != null) finishListen(final = true, report = false)
-        historyScope = scope
-        library.accountScope = scope
-        library.migrateHistory(scope)
-        listening = ListeningHistory.forScope(getApplication(), scope)
-        resumeApplied = true
-        suppressedHistoryKey = null; observedHistoryKey = null; lastTick = 0
-        mutable.update { it.copy(history = library.tracks("history"),
-            playEvents = listening.events.filterNot { event -> library.isRemoved(event.track) }) }
-    }
-    fun disconnectAccount() {
-        // Signing out removes the active account; any remaining account becomes active.
-        if (!youtubeSignOutNeeded(mutable.value.account, youtube.runtime.hasSession())) return
-        stopForAccountChange()
         viewModelScope.launch { youtube.runtime.disconnect() }
-    }
-    fun switchYouTubeAccount(id: String) {
-        if (id == mutable.value.account.activeId) return
-        stopForAccountChange()
-        viewModelScope.launch { youtube.runtime.switchAccount(id) }
-    }
-    fun removeYouTubeAccount(id: String) {
-        if (id == mutable.value.account.activeId) stopForAccountChange()
-        viewModelScope.launch { youtube.runtime.removeAccount(id) }
-    }
-    fun renameYouTubeAccount(id: String, label: String) = youtube.runtime.renameAccount(id, label)
-    fun setDefaultYouTubeAccount(id: String) = youtube.runtime.setDefaultAccount(id)
-    fun switchSpotifyAccount(id: String) {
-        if (id == mutable.value.spotifyAccount.activeId) return
-        viewModelScope.launch {
-            spotify.switchAccount(id)
-            mutable.update { it.copy(spotifyAccount = spotify.state.value) }
-            if (mutable.value.recommendationEngine == RecommendationEngine.SPOTIFY) reloadRecommendations()
-        }
-    }
-    fun removeSpotifyAccount(id: String) {
-        viewModelScope.launch {
-            spotify.removeAccount(id)
-            mutable.update { it.copy(spotifyAccount = spotify.state.value) }
-            if (mutable.value.recommendationEngine == RecommendationEngine.SPOTIFY) {
-                if (spotify.state.value.connected) reloadRecommendations()
-                else recommendationEngine(RecommendationEngine.YOUTUBE)
-            }
-        }
-    }
-    fun renameSpotifyAccount(id: String, label: String) {
-        viewModelScope.launch {
-            spotify.renameAccount(id, label)
-            mutable.update { it.copy(spotifyAccount = spotify.state.value) }
-        }
-    }
-    fun setDefaultSpotifyAccount(id: String) {
-        viewModelScope.launch {
-            spotify.setDefaultAccount(id)
-            mutable.update { it.copy(spotifyAccount = spotify.state.value) }
-        }
     }
     fun cancelAccountConnection() { youtube.runtime.cancelSignIn() }
     /** Every way out of the YouTube sign-in page leaves a result in Settings: connected, or a reason. */
@@ -962,11 +774,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         searchJob = viewModelScope.launch {
             mutable.update { it.copy(searching = true, searched = true, error = null, errorDiagnostic = "", results = emptyList()) }
             try {
-                val engine = mutable.value.recommendationEngine
-                // The YouTube Videos source searches regular YouTube on every chip, including Music.
-                // Music-chip playback/radio still uses the YouTube Music automix.
-                val videos = engine == RecommendationEngine.YOUTUBE_VIDEO
-                val results = youtube.search(query, videos = videos)
+                val results = youtube.search(query)
                 mutable.update { it.copy(results = results, searching = false) }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -999,138 +807,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         c.setMediaItems(items, selectedIndex, startPositionMs)
         c.prepare()
         c.play()
-        persistLastPlay()
         // A single song starts radio from the selected recommendation provider.
-        // Pass the seed explicitly: MediaController updates its current item asynchronously.
-        if (ordered.size == 1) radio?.request(force = true, seedTrack = track)
-        // If the listener left this recording incomplete in official YouTube, pick up there.
-        if (track.source == Source.YOUTUBE && startPositionMs == 0L) maybeResumeFromOfficial(track)
-    }
-
-    private fun maybeResumeFromOfficial(track: Track) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val percent = runCatching { youtube.watchProgress(track) }.getOrNull() ?: return@launch
-            if (percent == null || track.durationMs <= 0 || percent <= 0f || percent >= 0.96f) return@launch
-            val position = (track.durationMs * percent / 100f).toLong().coerceAtLeast(1_000)
-            withContext(Dispatchers.Main.immediate) {
-                val c = controller ?: return@withContext
-                if (mutable.value.current?.id != track.id) return@withContext
-                val index = c.currentMediaItemIndex.takeIf { it >= 0 } ?: return@withContext
-                c.seekTo(index, position)
-                mutablePosition.value = position
-                mutable.update { it.copy(positionMs = position) }
-            }
-        }
+        if (ordered.size == 1) radio?.request(force = true)
     }
 
     private fun mediaItem(item: Track): MediaItem = labs.rtensor.music.playback.PlayableItems.build(item, route(item))
 
     fun retryRadio() { radio?.retry() }
-
-    fun setVideoFullScreen(open: Boolean) {
-        if (!open) {
-            val pending = mutable.value.nextAutoplayCountdown > 0
-            val advance = nextAutoplayAdvance
-            nextAutoplayJob?.cancel(); nextAutoplayJob = null; nextAutoplayTrackId = null
-            nextAutoplayAdvance = false
-            mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "", nextAutoplayTrack = null) }
-            // Leaving full screen drops the pending choice, but never leaves playback silently
-            // stopped: continue inline exactly where the end screen left it.
-            if (pending) {
-                if (advance) controller?.seekToNextMediaItem()
-                controller?.play()
-            }
-        }
-        mutable.update { it.copy(nextAutoplayFullScreen = open) }
-    }
-
-    /** A five-second window before autoplay may start the next track; playing it yourself dismisses it. */
-    fun cancelNextAutoplay() {
-        if (mutable.value.nextAutoplayTitle.isBlank()) return
-        nextAutoplayJob?.cancel(); nextAutoplayJob = null; nextAutoplayTrackId = null
-        val advance = nextAutoplayAdvance
-        nextAutoplayAdvance = false
-        controller?.pause()
-        // The current video already ended; step to the next one paused, otherwise Play would have
-        // nothing left to render on the finished window.
-        if (advance) controller?.seekToNextMediaItem()
-        mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "", nextAutoplayTrack = null) }
-    }
-
-    fun playNextAutoplayNow() {
-        if (mutable.value.nextAutoplayTitle.isBlank()) return
-        nextAutoplayJob?.cancel(); nextAutoplayJob = null; nextAutoplayTrackId = null
-        val advance = nextAutoplayAdvance
-        nextAutoplayAdvance = false
-        mutable.update { it.copy(nextAutoplayCountdown = 0, nextAutoplayTitle = "", nextAutoplayTrack = null) }
-        if (advance) controller?.seekToNextMediaItem()
-        controller?.play()
-    }
-
-    /** Arm the end screen for [next] while [ended] is still the current item. */
-    private fun beginNextAutoplay(ended: Track, next: Track, advance: Boolean) {
-        nextAutoplayTrackId = ended.id
-        nextAutoplayAdvance = advance
-        nextAutoplayJob?.cancel()
-        controller?.pause()
-        mutable.update { it.copy(nextAutoplayTitle = next.title, nextAutoplayTrack = next, nextAutoplayCountdown = 5) }
-        nextAutoplayJob = viewModelScope.launch {
-            repeat(5) { remaining ->
-                kotlinx.coroutines.delay(1_000)
-                val current = mutable.value.current ?: return@launch
-                if (current.id != nextAutoplayTrackId) return@launch
-                mutable.update { it.copy(nextAutoplayCountdown = 5 - remaining - 1) }
-            }
-            if (mutable.value.current?.id == nextAutoplayTrackId) playNextAutoplayNow()
-        }
-    }
-
-    /** Fallback for a transition that slipped past the end guard: the new item is already current. */
-    private fun maybeStartNextAutoplay() {
-        val track = mutable.value.current ?: return
-        val generated = controller?.currentMediaItem?.mediaMetadata?.extras?.getString("music_radio_provider") != null
-        val engine = mutable.value.recommendationEngine
-        if (!mutable.value.autoplay || track.source != labs.rtensor.music.data.Source.YOUTUBE) return
-        if (!mutable.value.nextAutoplayFullScreen) return
-        if (!generated && engine != RecommendationEngine.YOUTUBE_VIDEO) return
-        beginNextAutoplay(track, track, advance = false)
-    }
-
-    /**
-     * The service pauses on the last frame of each YouTube video (`pauseAtEndOfMediaItems`), so
-     * the finished video plays to the end and the next one is never loaded into the surface
-     * before this runs.
-     */
-    private fun onVideoItemEnded() {
-        val c = controller ?: return
-        val s = mutable.value
-        if (s.nextAutoplayCountdown > 0) return
-        val ended = s.current ?: return
-        val next = s.queue.getOrNull(c.currentMediaItemIndex + 1)
-        val offerScreen = s.autoplay && s.nextAutoplayFullScreen && s.videoPlayback &&
-            s.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO &&
-            ended.source == labs.rtensor.music.data.Source.YOUTUBE && next != null
-        if (offerScreen) { beginNextAutoplay(ended, next!!, advance = true); return }
-        // Not offering the screen: continue the queue exactly as the player would have on its own.
-        if (c.hasNextMediaItem()) { c.seekToNextMediaItem(); c.play() }
-    }
-
-    /** Fallback for a missed end-of-item callback: the video finished but is still the current item. */
-    private fun fallbackVideoEnd(c: MediaController) {
-        val s = mutable.value
-        if (!s.nextAutoplayFullScreen || !s.autoplay || !s.videoPlayback) return
-        if (s.recommendationEngine != RecommendationEngine.YOUTUBE_VIDEO) return
-        if (s.nextAutoplayCountdown > 0) return
-        if (c.isPlaying || c.playWhenReady) return
-        val duration = c.duration
-        if (duration == C.TIME_UNSET || duration <= 0) return
-        if (c.currentPosition < duration - 40) return
-        val index = c.currentMediaItemIndex
-        if (index == endedItemIndex) return
-        endedItemIndex = index
-        onVideoItemEnded()
-    }
-
 
     /** Measure real listening time so history and recommendations reflect what was heard, not just tapped. */
     private fun trackListening(c: MediaController) {
@@ -1144,10 +827,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (playing == null || !mutable.value.trackHistory || library.isRemoved(playing) || suppressedHistoryKey == key) return
         val active = listen ?: Triple(playing, System.currentTimeMillis(), 0L).also { listen = it }
         if (c.isPlaying) listen = active.copy(third = active.third + tick)
-        if (c.isPlaying && now - lastSavedRestoreMs >= 5_000) { lastSavedRestoreMs = now; persistLastPlay() }
     }
 
-    private fun finishListen(final: Boolean = false, report: Boolean = true) {
+    private fun finishListen(final: Boolean = false) {
         val (track, startedAt, listened) = listen ?: return
         listen = null
         if (!mutable.value.trackHistory || library.isRemoved(track) || listened < 5_000) return
@@ -1155,39 +837,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val event = PlayEvent(enrich(track), startedAt, listened, skipped = !ListeningHistory.counts(listened, duration))
         mutable.update { it.copy(playEvents = (listOf(event) + it.playEvents).take(ListeningHistory.MAX_EVENTS)) }
         persistHistory(final)
-        if (report) reportToYouTube(event)
-    }
-
-    /**
-     * A counted listen becomes part of the listener's YouTube history, the same signal their own
-     * music client sends. YouTube's Home is generated from that history; without it, refreshing
-     * kept returning the same recommendations no matter what had been played here. Skipped songs
-     * and signed-out sessions are left alone, and failures never surface: history sync is a bonus.
-     * Recommendations re-shuffle either way, Spotify's included.
-     */
-    private fun reportToYouTube(event: PlayEvent) {
-        viewModelScope.launch {
-            if (!event.skipped && event.track.source == Source.YOUTUBE && mutable.value.account.connected) {
-                try {
-                    if (youtube.reportPlay(event.track)) {
-                        // Give YouTube a moment to apply the play, then reload the feed it personalises.
-                        delay(1_500)
-                        val engine = mutable.value.recommendationEngine
-                        if (engine == RecommendationEngine.YOUTUBE || engine == RecommendationEngine.YOUTUBE_VIDEO) refreshFeed()
-                    }
-                } catch (e: CancellationException) { throw e }
-                catch (_: Exception) { /* Offline or a refused stat: keep the local history. */ }
-            }
-            refreshForYou()
-        }
     }
 
     private fun persistHistory(final: Boolean = false) {
         val snapshot = mutable.value.playEvents.toList()
         val revision = ++historyRevision
-        val target = listening
-        if (final) target.replace(snapshot, revision)
-        else viewModelScope.launch(Dispatchers.IO) { target.replace(snapshot, revision) }
+        if (final) listening.replace(snapshot, revision)
+        else viewModelScope.launch(Dispatchers.IO) { listening.replace(snapshot, revision) }
     }
 
     private fun suppressCurrentHistory() {
@@ -1211,7 +867,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val mix = if (engine == RecommendationEngine.SPOTIFY) pools.flatten().distinctBy(Track::libraryKey).take(25)
                     else withContext(Dispatchers.Default) { Recommender.mix(pools, mutable.value.playEvents) }
                 if (revision == recommendationRevision) mutable.update { it.copy(forYou = mix, forYouBusy = false) }
-                if (mutable.value.smartDownloads) refreshSmartDownloads()
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (revision == recommendationRevision) mutable.update { it.copy(forYouBusy = false) } }
         }
@@ -1271,37 +926,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         mutable.update { it.copy(history = history) }
     }
 
-    private fun persistLastPlay() {
-        val current = mutable.value.current ?: return
-        val queue = mutable.value.queue
-        if (queue.isEmpty()) return
-        runCatching {
-            val queueJson = org.json.JSONArray()
-            queue.forEach { queueJson.put(it.json()) }
-            library.lastQueue = queueJson.toString()
-            library.lastTrack = current.json().toString()
-            library.lastPositionMs = controller?.currentPosition ?: mutablePosition.value
-        }
-    }
-
-    /** Restore the last thing that was playing so a cold start returns to it, paused. */
-    private fun resumeFromSavedSession() {
-        if (resumeApplied) return
-        if (library.lastTrack.isBlank()) { resumeApplied = true; return }
-        runCatching {
-            val track = Track.fromJson(org.json.JSONObject(library.lastTrack))
-            val queue = runCatching {
-                org.json.JSONArray(library.lastQueue.ifBlank { "[]" }).let { array ->
-                    (0 until array.length()).map { Track.fromJson(array.getJSONObject(it)) }
-                }
-            }.getOrDefault(listOf(track))
-            resumePending = track to queue
-            resumePositionMs = library.lastPositionMs
-            resumeApplied = true
-            mutable.update { it.copy(current = track, queue = queue, queueIndex = queue.indexOfFirst { it.libraryKey() == track.libraryKey() }.coerceAtLeast(0), positionMs = resumePositionMs, durationMs = track.durationMs) }
-        }.onFailure { resumeApplied = true }
-    }
-
     fun importLocal(uri: Uri) {
         val importRevision = library.localRemovalRevision
         viewModelScope.launch {
@@ -1322,6 +946,69 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     else "Added ${track.title} to Saved for now. The app that holds this file did not allow lasting access, so import it again after Music restarts.") }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { mutable.update { it.copy(importMessage = "Could not import this file. Choose a readable audio file.") } }
+        }
+    }
+
+    /** Adds any number of picked audio files to Saved, one by one, reporting how many worked. */
+    fun importLocalFiles(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (uris.size == 1) { importLocal(uris.first()); return }
+        addLocalSongs(uris, "Adding ${uris.size} songs…")
+    }
+
+    /** Adds every song in a folder, subfolders included. Run it again for another folder: songs already added are kept. */
+    fun importLocalFolder(tree: Uri) {
+        viewModelScope.launch {
+            mutable.update { it.copy(importMessage = "Looking for songs in the folder…") }
+            val files = try {
+                withContext(Dispatchers.IO) {
+                    labs.rtensor.music.data.LocalFolderScanner.audioFiles(getApplication<Application>(), tree) { }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { mutable.update { it.copy(importMessage = "Could not read this folder. Choose it again.") }; return@launch }
+            if (files.isEmpty()) { mutable.update { it.copy(importMessage = "No songs found in this folder.") }; return@launch }
+            addLocalSongs(files.map { it.first }, "Adding ${files.size} songs…")
+        }
+    }
+
+    private fun addLocalSongs(uris: List<Uri>, start: String) {
+        val revision = library.localRemovalRevision
+        viewModelScope.launch {
+            mutable.update { it.copy(importMessage = start) }
+            var added = 0; var failed = 0
+            val fresh = mutableListOf<Track>()
+            uris.forEachIndexed { index, uri ->
+                val track = try { withContext(Dispatchers.IO) { LocalAudioImporter.read(getApplication<Application>(), uri) } }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                if (track != null && library.restoreLocal(track, revision)) { fresh += track; added++ } else failed++
+                if (index % 10 == 9) mutable.update { it.copy(importMessage = "Added $added of ${uris.size} songs…") }
+            }
+            if (fresh.isNotEmpty()) {
+                val keys = fresh.map { it.libraryKey() }.toSet()
+                val saved = fresh.reversed() + mutable.value.saved.filterNot { it.libraryKey() in keys }
+                library.writeTracks("saved", saved)
+                mutable.update { it.copy(saved = saved) }
+            }
+            mutable.update { it.copy(importMessage = if (added == 0) "No songs could be added. Choose readable audio files."
+                else "Added $added ${if (added == 1) "song" else "songs"} to Saved." + if (failed > 0) " $failed could not be read." else "") }
+        }
+    }
+
+    /** Copies every downloaded song into a folder the user picked, named "Artist - Title". */
+    fun exportDownloads(tree: Uri) {
+        val songs = downloadsHolder.store.all
+        if (songs.isEmpty()) { mutable.update { it.copy(exportMessage = "There are no downloads to export yet.") }; return }
+        viewModelScope.launch {
+            mutable.update { it.copy(exportMessage = "Exporting ${songs.size} downloads…") }
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    labs.rtensor.music.data.DownloadExporter.export(getApplication<Application>(), songs, { downloadsHolder.store.file(it.track) }, tree,
+                        isActive = { isActive }) { done, total -> mutable.update { it.copy(exportMessage = "Exporting… $done of $total") } }
+                }
+                mutable.update { it.copy(exportMessage = "Exported ${result.copied} ${if (result.copied == 1) "song" else "songs"} to the folder you chose." +
+                    if (result.failed > 0) " ${result.failed} could not be copied." else "") }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { mutable.update { it.copy(exportMessage = "Could not write to this folder. Choose another one.") } }
         }
     }
 
@@ -1398,36 +1085,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         library.autoplay = value; mutable.update { it.copy(autoplay = value) }
         if (value) radio?.request() else radio?.reset()
     }
-    fun videoPlayback(enabled: Boolean) {
-        library.videoPlayback = enabled
-        mutable.update { it.copy(videoPlayback = enabled) }
-        reprepareVideo()
-    }
-    /** Auto (0) or a height ceiling; the item restarts at the same second with the new picture. */
-    fun videoQuality(height: Int) {
-        val value = height.coerceAtLeast(0)
-        if (library.videoQuality == value) return
-        library.videoQuality = value
-        mutable.update { it.copy(videoQuality = value) }
-        reprepareVideo()
-    }
-    private fun reprepareVideo() {
-        withController { c ->
-            val item = c.currentMediaItem ?: return@withController
-            val index = c.currentMediaItemIndex
-            val position = c.currentPosition
-            val extras = Bundle(item.mediaMetadata.extras ?: Bundle())
-            // A counter makes the item look different so the provider rebuilds with the new mode.
-            extras.putInt("video_rev", (extras.getInt("video_rev")) + 1)
-            val refreshed = item.buildUpon()
-                .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
-            c.replaceMediaItem(index, refreshed)
-            c.seekTo(index, position)
-            // Rebuild the child source with the new audio/video mode even though the item's
-            // identity (URI, cache key) is unchanged; the provider cannot update it in place.
-            c.prepare()
-        }
-    }
     fun trackHistory(value: Boolean) { library.trackHistory = value; if (!value) listen = null; mutable.update { it.copy(trackHistory = value) } }
     /** Explicit queue choices preserve the current audio and take precedence over generated radio. */
     fun playNext(track: Track) = queueSong(track, true)
@@ -1457,13 +1114,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun actionMessage(message: String?) { mutable.update { it.copy(actionMessage = message) } }
 
-    /** Saves YouTube songs on this device; Spotify-only and local songs have nothing to download.
-     *  Smart Downloads passes [smart] so those entries can be kept apart from manual ones. */
-    fun download(tracks: List<Track>, smart: Boolean = false) {
+    /** Saves YouTube songs on this device; Spotify-only and local songs have nothing to download. */
+    fun download(tracks: List<Track>) {
         val eligible = tracks.filter { it.source == Source.YOUTUBE && !library.isRemoved(it) }.distinctBy { it.libraryKey() }
         if (eligible.isEmpty()) { actionMessage("Only YouTube songs can be downloaded."); return }
         val fresh = eligible.count { !downloadsHolder.store.has(it) }
-        downloadsHolder.manager.enqueue(eligible, smart)
+        downloadsHolder.manager.enqueue(eligible)
         actionMessage(when { fresh == 0 -> "Already downloaded."; fresh == 1 -> "Downloading ${eligible.first().title}"; else -> "Downloading $fresh songs" })
     }
     fun removeDownload(track: Track) {
@@ -1473,69 +1129,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun clearDownloads() {
         downloadsHolder.manager.cancelAll(); downloadsHolder.store.clear()
         mutable.update { it.copy(downloads = emptyList()) }
-    }
-
-    /** Turn Smart Downloads on or off. When enabled it starts filling the offline cache right away. */
-    fun smartDownloads(enabled: Boolean) {
-        library.smartDownloads = enabled
-        mutable.update { it.copy(smartDownloads = enabled) }
-        if (enabled) refreshSmartDownloads()
-    }
-
-    /** The largest number of songs Smart Downloads keeps offline. */
-    fun smartDownloadsLimit(max: Int) {
-        library.smartDownloadsMax = max
-        mutable.update { it.copy(smartDownloadsMax = library.smartDownloadsMax) }
-        if (mutable.value.smartDownloads) refreshSmartDownloads()
-    }
-
-    /**
-     * Keep up to [smartDownloadsMax] favourites and recommendations downloaded.
-     * Favourites come first, then recently played, then the current recommendations. Anything already
-     * downloaded that is no longer in the smart set is removed once the cache is full.
-     */
-    private fun refreshSmartDownloads() {
-        viewModelScope.launch {
-            if (!mutable.value.smartDownloads) return@launch
-            try {
-                mutable.update { it.copy(smartDownloadsBusy = true, smartDownloadsMessage = null) }
-                val max = mutable.value.smartDownloadsMax.coerceIn(1, 200)
-                val seen = mutableSetOf<String>()
-                val candidates = mutableListOf<Track>()
-                fun add(track: Track) {
-                    // Only music: a regular YouTube video in the feed or the history is never a smart download.
-                    if (track.source != Source.YOUTUBE || library.isRemoved(track) || !track.isMusic) return
-                    if (!seen.add(track.libraryKey())) return
-                    candidates.add(track)
-                }
-                val videoSource = mutable.value.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO &&
-                    mutable.value.homeFilter?.equals("music", ignoreCase = true) != true
-                // Favourites first, then recently played, then recommendations. Only music is kept
-                // either way: regular YouTube in the videos source never becomes a smart download.
-                mutable.value.saved.forEach { add(it) }
-                mutable.value.history.forEach { add(it) }
-                (mutable.value.forYou + feedSongs(mutable.value.feed, music = !videoSource) + mutable.value.feedMore).forEach { add(it) }
-                val smartSet = candidates.take(max)
-                val smartKeys = smartSet.map { it.libraryKey() }.toSet()
-                val downloadedKeys = mutable.value.downloadedKeys
-                val smartDownloaded = mutable.value.downloads.filter { it.smart }
-                val room = (max - smartDownloaded.size).coerceAtLeast(0)
-                val toDownload = smartSet.filter { it.libraryKey() !in downloadedKeys }.take(room)
-                if (toDownload.isNotEmpty()) download(toDownload, smart = true)
-                val over = (smartDownloaded.size - max).coerceAtLeast(0)
-                if (over > 0) {
-                    // Manual downloads are never removed by Smart Downloads.
-                    smartDownloaded.filter { it.track.libraryKey() !in smartKeys }
-                        .take(over).forEach { removeDownload(it.track) }
-                }
-                mutable.update { it.copy(
-                    smartDownloadsMessage = "Smart downloads · ${mutable.value.downloads.count { it.smart }} of $max kept offline") }
-            } catch (e: Exception) {
-                mutable.update { it.copy(smartDownloadsMessage = "Smart downloads: ${e.message.orEmpty()}" ) }
-            } finally {
-                mutable.update { it.copy(smartDownloadsBusy = false) }
-            }
-        }
     }
 
     private suspend fun syncVideoId(track: Track): String {

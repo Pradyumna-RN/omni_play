@@ -24,7 +24,7 @@ data class HistoryDay(val label: String, val events: List<PlayEvent>)
  * on-device "Mixed for you" ranking; nothing here is sent anywhere.
  */
 class ListeningHistory(private val file: File) {
-    constructor(context: Context, scope: String = "") : this(file(context, scope))
+    constructor(context: Context) : this(File(context.filesDir, "listening-history.json"))
 
     @Volatile var events: List<PlayEvent> = load(); private set
     private var revision = -1L
@@ -70,39 +70,6 @@ class ListeningHistory(private val file: File) {
 
     companion object {
         const val MAX_EVENTS = 2000
-
-        /** Each signed-in profile has its own history file; "" is the signed-out profile. */
-        fun file(context: Context, scope: String): File {
-            val safe = AccountScope.key(scope)
-            return File(context.filesDir, if (safe.isBlank()) "listening-history.json" else "listening-history-$safe.json")
-        }
-
-        /**
-         * The history for [scope], moving the pre-account file into it the first time an account
-         * is seen. The legacy file is only removed when it was actually adopted.
-         */
-        fun forScope(context: Context, scope: String): ListeningHistory {
-            migrate(context, scope)
-            return ListeningHistory(file(context, scope))
-        }
-
-        private fun migrate(context: Context, scope: String) {
-            if (AccountScope.key(scope).isBlank()) return
-            // Once, for the whole install, so a signed-out or second profile never adopts the
-            // file the first account already moved.
-            val prefs = context.getSharedPreferences("music_library", Context.MODE_PRIVATE)
-            val movedKey = "listening_history_account_scoped"
-            if (prefs.getBoolean(movedKey, false)) return
-            val target = file(context, scope)
-            if (!target.exists()) {
-                val legacy = file(context, "")
-                if (legacy.exists()) runCatching {
-                    target.writeText(legacy.readText())
-                    legacy.delete()
-                }
-            }
-            prefs.edit().putBoolean(movedKey, true).commit()
-        }
         /** A listen counts once it reaches 30 seconds or half the song, like common scrobbling rules. */
         fun counts(listenedMs: Long, durationMs: Long) = listenedMs >= 30_000 || (durationMs in 1..60_000 && listenedMs * 2 >= durationMs)
 

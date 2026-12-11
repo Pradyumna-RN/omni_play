@@ -891,7 +891,7 @@ alone do not establish full Atmos rendering.
 
 The 0.3.10 preview was distributed privately. Music 0.3.11 embeds the compiled core
 in its normal public OTA APK, as described above. Public source builds without the
-private artifact retain the normal playback path. See [DSP build instructions](dsp/README.md).
+private artifact retain the normal playback path. See [DSP build instructions](../dsp/README.md).
 
 # Previous verification: v0.3.9
 

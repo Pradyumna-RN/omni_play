@@ -15,83 +15,29 @@ import java.util.TimeZone
 internal class SpotifyRecommendations(context: Context,
     private val api: SpotifyCatalogueAccess = SpotifyCatalogueClient(context), private val now: () -> Long = System::currentTimeMillis) {
     private val prefs = context.getSharedPreferences("spotify_profile", Context.MODE_PRIVATE)
-    private val accountStore = ProviderAccountStore(context, "spotify_accounts")
-    private var initial = accountStore.read()
-    private val mutable = MutableStateFlow(run {
-        // A fresh process starts on the default account, not the one last switched to.
-        val start = initial.defaulted()?.let { account ->
-            if (initial.selectedId == account.id) initial
-            else initial.copy(selectedId = account.id).also { accountStore.write(it) }
-        } ?: initial
-        initial = start
-        AccountState(
-            connected = prefs.getBoolean("connected", false) && start.selected() != null,
-            name = start.defaulted()?.label?.ifBlank { start.defaulted()?.name.orEmpty() }.orEmpty()
-                .ifBlank { prefs.getString("name", "").orEmpty() },
-            accounts = start.summaries(), activeId = start.defaulted()?.id.orEmpty(), defaultId = start.defaultId)
-    })
+    private val mutable = MutableStateFlow(AccountState(connected = prefs.getBoolean("connected", false), name = prefs.getString("name", "").orEmpty()))
     val state = mutable.asStateFlow()
     private data class Cached(val at: Long, val data: JSONObject)
     private val cache = LinkedHashMap<String, Cached>()
     private val locks = Array(12) { Mutex() }
     @Volatile private var revision = 0L
     private var authGeneration = 0L
-    @Volatile private var appliedId = ""
-    private var migrated = false
     fun connecting() { authGeneration++; mutable.update { it.copy(connecting = true, error = null) } }
     /** Sign-in ended without a connection: say so, with the sign-in page's reason when it had one. */
     fun cancel(problem: String? = null) {
         authGeneration++
         mutable.update { it.copy(connecting = false, error = cancelledMessage(problem)) }
     }
-    private fun publish(set: StoredAccounts, connected: Boolean, connecting: Boolean = false,
-        name: String = "", error: String? = null) {
-        val active = set.selected()
-        mutable.value = AccountState(connected = connected, connecting = connecting,
-            name = name.ifBlank { active?.label?.ifBlank { active.name }.orEmpty() }, error = error, revision = revision,
-            accounts = set.summaries(), activeId = active?.id.orEmpty(), defaultId = set.defaultId)
-    }
-    private suspend fun freshCookie(): String = runCatching { api.request("session").optString("cookie") }.getOrDefault("")
-    private suspend fun migrateLegacyAccount(set: StoredAccounts): StoredAccounts {
-        if (migrated || set.accounts.isNotEmpty() || !prefs.getBoolean("connected", false)) return set
-        migrated = true
-        val cookie = freshCookie()
-        if (!cookie.contains("sp_dc=")) return set
-        val name = runCatching { api.request("profile").getString("name").take(120) }.getOrNull() ?: return set
-        val (updated, account) = accountStore.upsert(name, cookie)
-        appliedId = account.id
-        return updated
-    }
-    /** Applies the default account after a process restart or a cancelled add-account attempt. */
-    suspend fun restoreSelected() {
-        val set = accountStore.read()
-        val target = set.defaulted() ?: set.selected()
-        if (target != null) runCatching { api.request("switch", JSONObject().put("cookie", target.session)) }
-    }
-    private suspend fun ensureSelected() {
-        var set = accountStore.read()
-        if (set.accounts.isEmpty()) set = migrateLegacyAccount(set)
-        val target = set.defaulted() ?: set.selected() ?: return
-        if (appliedId == target.id) return
-        if (!target.session.contains("sp_dc=")) return
-        val switched = runCatching { api.request("switch", JSONObject().put("cookie", target.session)) }.isSuccess
-        appliedId = target.id
-        publish(set, connected = switched)
-    }
-    suspend fun verify(cookieOverride: String? = null): Boolean {
+    suspend fun verify(): Boolean {
         val ticket = ++authGeneration
         mutable.update { it.copy(connecting = true, error = null) }
         return try {
             val name = api.request("profile").getString("name").take(120)
             require(name.isNotBlank())
             if (ticket != authGeneration) return false
-            val cookie = cookieOverride?.takeIf { it.contains("sp_dc=") } ?: freshCookie()
-            require(cookie.contains("sp_dc=")) { "Spotify did not share a session. Reconnect and try again." }
-            val (updated, account) = accountStore.upsert(name, cookie)
-            appliedId = account.id
             synchronized(cache) { cache.clear(); revision++ }
             prefs.edit().putBoolean("connected", true).putString("name", name).apply()
-            publish(updated, connected = true)
+            mutable.value = AccountState(connected = true, name = name, revision = revision)
             true
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
@@ -100,69 +46,19 @@ internal class SpotifyRecommendations(context: Context,
             mutable.update { it.copy(connected = false, connecting = false, error = (e as? SpotifyCatalogueException)?.message ?: "Spotify sign-in could not be verified. Reconnect and try again.") }; false
         }
     }
-    suspend fun switchAccount(id: String): Boolean {
-        authGeneration++
-        val set = accountStore.read()
-        val target = set.account(id) ?: return false
-        mutable.update { it.copy(connecting = true, error = null) }
-        return try {
-            api.request("switch", JSONObject().put("cookie", target.session))
-            val name = api.request("profile").getString("name").take(120)
-            val selectedSet = accountStore.setSelected(id).copy(
-                accounts = accountStore.read().accounts.map { if (it.id == id) it.copy(name = name) else it })
-            accountStore.write(selectedSet)
-            appliedId = id
-            synchronized(cache) { cache.clear(); revision++ }
-            prefs.edit().putBoolean("connected", true).putString("name", name).apply()
-            publish(selectedSet, connected = true)
-            true
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) {
-            mutable.update { it.copy(connecting = false, error = (e as? SpotifyCatalogueException)?.message ?: "Spotify could not switch to that account. Retry.") }
-            false
-        }
-    }
-    suspend fun renameAccount(id: String, label: String) {
-        val updated = accountStore.rename(id, label)
-        publish(updated, mutable.value.connected, connecting = mutable.value.connecting, name = mutable.value.name, error = mutable.value.error)
-    }
-    suspend fun setDefaultAccount(id: String) {
-        val updated = accountStore.setDefault(id)
-        publish(updated, mutable.value.connected, connecting = mutable.value.connecting, name = mutable.value.name, error = mutable.value.error)
-    }
-    suspend fun removeAccount(id: String) {
-        authGeneration++
-        val set = accountStore.read()
-        val wasActive = set.selected()?.id == id
-        val updated = accountStore.remove(id)
-        synchronized(cache) { cache.clear(); revision++ }
-        if (!wasActive) { publish(updated, mutable.value.connected, name = mutable.value.name); return }
-        val next = updated.selected()
-        if (next == null) {
-            prefs.edit().clear().apply()
-            runCatching { api.request("disconnect") }
-            appliedId = ""
-            publish(updated, connected = false)
-            return
-        }
-        publish(updated, connected = false, connecting = true)
-        if (!switchAccount(next.id)) publish(updated, connected = false, error = mutable.value.error
-            ?: "Spotify could not switch to that account. Retry.")
-    }
     suspend fun disconnect() {
-        val active = accountStore.read().selected()
-        if (active != null) { removeAccount(active.id); return }
         authGeneration++
         synchronized(cache) { cache.clear(); revision++ }
         prefs.edit().clear().apply()
         mutable.value = AccountState(revision = revision)
+        // Spotify's session lives in the separate sign-in process. If it can't be reached, say so:
+        // otherwise its saved sign-in would quietly reconnect the old account next time.
         try { api.request("disconnect") }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { mutable.update { it.copy(error = SIGN_OUT_UNFINISHED) } }
         finally { api.close() }
     }
     private suspend fun fetch(operation: String, args: JSONObject = JSONObject()): JSONObject {
-        ensureSelected()
         if (!mutable.value.connected) throw SpotifyCatalogueException("AUTH_REQUIRED")
         val epoch = revision
         val key = "$epoch:$operation:$args"

@@ -144,6 +144,23 @@ class NativeUiTest {
         org.junit.Assert.assertTrue(clipboard.primaryClip!!.getItemAt(0).text.contains("media probe HTTP 403"))
         capture("player-error")
     }
+    @Test fun googleDeviceSelectionDoesNotPretendTheYoutubeSessionIsConnected() {
+        var selected = false
+        val profile = labs.rtensor.music.auth.GoogleProfile("fixture-subject", "listener@example.test", "Fixture listener")
+        compose.setContent { MusicApp(MusicState(look = labs.rtensor.music.data.LookChoice.ROOM, googleProfile = profile, reducedMotion = true, theme = "light"), initialPage = "settings", onGoogleSignIn = { selected = true }) }
+        compose.onNodeWithText("listener@example.test").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Change Google account").performScrollTo().performClick()
+        org.junit.Assert.assertTrue(selected)
+        compose.onNodeWithText("Connect YouTube Music").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Not connected").assertExists()
+        capture("google-selected")
+    }
+    @Test fun nativeGoogleSelectionHasAnExplicitCancelAction() {
+        var cancelled = false
+        compose.setContent { MusicApp(MusicState(look = labs.rtensor.music.data.LookChoice.ROOM, googleBusy = true, reducedMotion = true, theme = "light"), initialPage = "settings", onCancelGoogle = { cancelled = true }) }
+        compose.onNodeWithText("Cancel Google sign-in").performScrollTo().performClick()
+        org.junit.Assert.assertTrue(cancelled)
+    }
     @Test fun verifiedUpdateHasAnExplicitInstallAction() {
         var installed = false
         compose.setContent { MusicApp(MusicState(look = labs.rtensor.music.data.LookChoice.ROOM, update = UpdateState(apkPath = "/test/verified.apk", message = "Verified update. Ready to install."), reducedMotion = true, theme = "light"), initialPage = "settings", onInstallUpdate = { installed = true }) }
@@ -165,6 +182,27 @@ class NativeUiTest {
         compose.onNodeWithText("Afterimage").assertIsDisplayed()
         compose.onNodeWithText("Play all").performClick()
         org.junit.Assert.assertTrue(playedOriginal)
+    }
+    @Test fun googleSelectionWithoutYoutubePromptsToFinishSyncOnHome() {
+        var connected = false
+        val profile = labs.rtensor.music.auth.GoogleProfile("fixture-subject", "listener@example.test", "Fixture listener")
+        compose.setContent { MusicApp(MusicState(look = labs.rtensor.music.data.LookChoice.ROOM, googleProfile = profile, reducedMotion = true, theme = "light"), initialPage = "explore", onConnect = { connected = true }) }
+        compose.onNodeWithText("Finish syncing YouTube Music").assertIsDisplayed()
+        compose.onNodeWithText("Connect").performClick()
+        org.junit.Assert.assertTrue(connected)
+        capture("home-sync")
+    }
+    @Test fun syncedAccountSignsOutOfBothTogether() {
+        var signedOut = false
+        var youtubeOnly = false
+        val profile = labs.rtensor.music.auth.GoogleProfile("fixture-subject", "listener@example.test", "Fixture listener")
+        compose.setContent { MusicApp(MusicState(look = labs.rtensor.music.data.LookChoice.ROOM, googleProfile = profile, account = AccountState(connected = true, name = "Listener"), reducedMotion = true, theme = "light"),
+            initialPage = "settings", onGoogleSignOut = { signedOut = true }, onDisconnect = { youtubeOnly = true }) }
+        compose.onNodeWithText("Connected · Listener").assertIsDisplayed()
+        compose.onNodeWithText("Sign out").performScrollTo().performClick()
+        org.junit.Assert.assertTrue(signedOut)
+        org.junit.Assert.assertFalse(youtubeOnly)
+        capture("account-synced")
     }
     @Test fun miniPlayerShowsTrackAndTransport() {
         var toggled = false
@@ -189,9 +227,9 @@ class NativeUiTest {
         compose.settingsTab("Sources")
         compose.onNodeWithText("Import audio").performScrollTo().performClick()
         org.junit.Assert.assertFalse(imported)
-        compose.onNodeWithText("Choose file").performClick()
+        compose.onNodeWithText("Choose files").performClick()
         org.junit.Assert.assertTrue(imported)
-        compose.onNodeWithText("Stereo, lossless and Atmos files").assertIsDisplayed()
+        compose.onNodeWithText("Songs, folders, lossless and Atmos files").assertIsDisplayed()
     }
 
 }

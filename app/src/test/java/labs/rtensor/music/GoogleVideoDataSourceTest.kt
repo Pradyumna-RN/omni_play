@@ -20,7 +20,6 @@ import java.io.EOFException
 @Config(sdk = [35])
 class GoogleVideoDataSourceTest {
     private val url = "https://r1-fixture.googlevideo.com/videoplayback?sig=a%2Bb&pot=fixture"
-    private val CHUNK = GoogleVideoDataSource.CHUNK_SIZE
     private fun spec(length: Long) = DataSpec.Builder().setUri(url)
         .setCustomData(ResolvedAudio(url, "audio/mp4", emptyMap(), length)).build()
     @Test fun readsAcrossRangesWithoutEndingTheSongAfterTheFirstChunk() {
@@ -32,7 +31,7 @@ class GoogleVideoDataSourceTest {
         source.close()
         val actual = out.toByteArray(); assertEquals(size.toInt(), actual.size)
         for (i in actual.indices) assertEquals((i % 251).toByte(), actual[i])
-        assertEquals(listOf("0-${CHUNK - 1}", "$CHUNK-${2 * CHUNK - 1}", "${2 * CHUNK}-${2 * CHUNK + 16}"), fake.requests.map { it.uri.getQueryParameter("range") })
+        assertEquals(listOf("0-1048575", "1048576-2097151", "2097152-2097168"), fake.requests.map { it.uri.getQueryParameter("range") })
         fake.requests.forEach { assertTrue(it.uri.encodedQuery!!.startsWith("sig=a%2Bb&pot=fixture&")); assertEquals(0L, it.position) }
     }
     @Test fun seekRequestsTheCorrectAbsoluteRangeWithoutSkippingBytesTwice() {

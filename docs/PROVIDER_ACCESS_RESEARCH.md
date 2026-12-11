@@ -347,7 +347,7 @@ separates the AAC web-playback route from its ALAC/Atmos FairPlay route. No shar
 account pool, fallback credential, application implementation or DRM code from
 these projects was copied into Music.
 
-The read-only [runtime checker](tools/apple/README.md) now optionally uses the
+The read-only [runtime checker](../tools/apple/README.md) now optionally uses the
 NDK's llvm-readobj to inspect a supplied package's selected-ABI ELF headers,
 load-segment alignment and dependency names without extracting or executing the
 libraries. Fifteen tests pass, including generated real ARM64/x86-64 ELF files,
@@ -359,7 +359,7 @@ An additional source check avoided asking the tester to export an installer.
 Tencent's store, whose current Apple Music listing supplies an APK listed as
 7.0.0. Read-only HTTP byte ranges were used to inspect its archive inventory and
 three ARM64 core images: androidappmusic, mediaplatform and storeapi. See the
-[recorded metadata](tools/apple/research/current-distribution-2026-11-04.json).
+[recorded metadata](../tools/apple/research/current-distribution-2026-11-04.json).
 No package was installed, native code loaded, account accessed or native files
 written to disk. APK signing/origin was not independently verified; this is
 metadata inspection of the linked distribution, not installation validation.

@@ -33,20 +33,20 @@ class NavigationAndOverlayUiTest {
     @Test fun systemBackFromATabMakesHomeTheRootForLaterPages() {
         compose.setContent { MusicApp(MusicState(look = labs.rtensor.music.data.LookChoice.ROOM, reducedMotion = true)) }
         compose.onNodeWithContentDescription("Explore").performClick()
-        compose.onNodeWithContentDescription("Explore").assertIsSelected()
+        compose.onNodeWithText("Explore").assertIsDisplayed()
         systemBack()
-        compose.onNodeWithContentDescription("Explore").assertIsNotSelected()
+        compose.onNodeWithText("Explore").assertDoesNotExist()
         compose.onNodeWithContentDescription("Home").assertIsSelected()
         // Settings opened from Home must return to Home, not to the tab left a moment ago.
         compose.onNodeWithContentDescription("Open settings").performClick()
         compose.onNode(hasText("Settings") and isHeading()).assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithContentDescription("Explore").assertIsNotSelected()
+        compose.onNodeWithText("Explore").assertDoesNotExist()
         compose.onNodeWithContentDescription("Home").assertIsSelected()
         // System back from Settings resolves to the same page as the header's back.
         compose.onNodeWithContentDescription("Open settings").performClick()
         systemBack()
-        compose.onNodeWithContentDescription("Explore").assertIsNotSelected()
+        compose.onNodeWithText("Explore").assertDoesNotExist()
         compose.onNodeWithContentDescription("Home").assertIsSelected()
     }
 

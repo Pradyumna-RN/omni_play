@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.*
@@ -34,31 +33,13 @@ internal val LocalHomeFilterSelect = staticCompositionLocalOf<(String?) -> Unit>
 @Composable
 internal fun ProviderFilters(state: MusicState) {
     // Hum is music only: YouTube Music's Podcasts chip is left out.
-    val videoSource = state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO
-    val filters = state.homeFilters
-        .filterNot { it.contains("podcast", ignoreCase = true) }
-        .filter { it.lowercase() != "all" }
-        .sortedByDescending { it.equals("music", ignoreCase = true) }
-    if (filters.isEmpty() && !videoSource) return
+    val filters = state.homeFilters.filterNot { it.contains("podcast", ignoreCase = true) }
+    if (filters.isEmpty()) return
     val select = LocalHomeFilterSelect.current
-    val row = rememberLazyListState()
-    // The source opens on Music and the row always begins there: when the selected tab changes,
-    // bring the row back to its start so Music is visible without scrolling right.
-    LaunchedEffect(videoSource, state.homeFilter) { if (videoSource) row.scrollToItem(0) }
-    LazyRow(Modifier.fillMaxWidth().padding(top = 0.dp), state = row, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (videoSource) {
-            // Keep the Music tab (our YouTube Music-style view) and present the rest like YouTube Home:
-            // "All" is the unfiltered feed, followed by YouTube's own category chips.
-            item(key = "filter:music") { FilterChip(state.homeFilter?.equals("Music", ignoreCase = true) == true, { select("Music") }, label = { Text("Music") }) }
-            item(key = "filter:all") { FilterChip(state.homeFilter == null, { select(null) }, label = { Text("All") }) }
-            itemsIndexed(filters.filterNot { it.equals("music", ignoreCase = true) }, key = { i, title -> "filter:$i:$title" }) { _, title ->
-                FilterChip(state.homeFilter == title, { select(title) }, label = { Text(title) })
-            }
-        } else {
-            item(key = "filter:all") { FilterChip(state.homeFilter == null, { select(null) }, label = { Text("All") }) }
-            itemsIndexed(filters, key = { i, title -> "$i:$title" }) { _, title ->
-                FilterChip(state.homeFilter == title, { select(title) }, label = { Text(title) })
-            }
+    LazyRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { FilterChip(state.homeFilter == null, { select(null) }, label = { Text("All") }) }
+        itemsIndexed(filters, key = { i, title -> "$i:$title" }) { _, title ->
+            FilterChip(state.homeFilter == title, { select(title) }, label = { Text(title) })
         }
     }
 }
@@ -90,14 +71,14 @@ internal fun LazyListScope.providerShelves(sections: List<FeedSection>, onEntry:
             } else if (songs.size == section.items.size && songs.size >= 3) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val width = minOf(maxWidth, 310.dp)
-                    val rowHeight = 24.5.dp + maxOf(48.dp, (54 * LocalDensity.current.fontScale + 3).dp)
+                    val rowHeight = 24.5.dp + maxOf(48.dp, (35 * LocalDensity.current.fontScale + 3).dp)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         itemsIndexed(songs.chunked(4), key = { i, _ -> i }) { _, group ->
                             Column(Modifier.width(width)) {
                                 repeat(4) { index ->
                                     val track = group.getOrNull(index)
                                     if (track == null) Spacer(Modifier.height(rowHeight))
-                                    else TrackRow(track, false, false, { play(track, listOf(track)) }, null, Modifier.height(rowHeight))
+                                    else TrackRow(track, false, false, { play(track, listOf(track)) }, null, Modifier.height(rowHeight), singleLine = true)
                                 }
                             }
                         }

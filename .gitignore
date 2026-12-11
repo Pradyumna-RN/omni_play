@@ -9,6 +9,3 @@ __pycache__/
 .DS_Store
 artifacts/
 node_modules/
-
-hs_err_pid*.log
-replay_pid*.log

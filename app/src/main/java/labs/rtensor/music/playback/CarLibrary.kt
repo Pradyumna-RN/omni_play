@@ -23,7 +23,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import labs.rtensor.music.CatalogueMessages
 import labs.rtensor.music.catalogueErrorMessage
-import labs.rtensor.music.data.AccountScope
 import labs.rtensor.music.data.LibraryStore
 import labs.rtensor.music.data.ListeningHistory
 import labs.rtensor.music.data.LocalMasters
@@ -178,12 +177,11 @@ internal class CarLibrary(
     }
 
     private suspend fun tracks(tab: Tab): List<Track> = withContext(io) {
-        val scope = AccountScope.current(context)
-        val store = LibraryStore(context).apply { accountScope = scope }
+        val store = LibraryStore(context)
         when (tab) {
             Tab.SAVED -> store.tracks("saved")
             Tab.RECENT -> if (!store.trackHistory) emptyList() else
-                (store.tracks("history") + ListeningHistory.latestPerSong(ListeningHistory.forScope(context, scope).events).map { it.track })
+                (store.tracks("history") + ListeningHistory.latestPerSong(ListeningHistory(context).events).map { it.track })
                     .filterNot(store::isRemoved).distinctBy { it.libraryKey() }.take(100)
             Tab.HOME -> store.tracks(LibraryStore.HOME_RECOMMENDATIONS).ifEmpty {
                 if (store.recommendationEngine != RecommendationEngine.YOUTUBE) emptyList()

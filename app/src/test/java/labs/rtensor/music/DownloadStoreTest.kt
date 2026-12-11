@@ -51,17 +51,6 @@ class DownloadStoreTest {
         assertTrue(DownloadStore(dir).all.isEmpty())
     }
 
-    @Test fun smartDownloadsKeepTheirProvenanceAcrossRestarts() {
-        val dir = folder.newFolder("dl")
-        val manual = track("manual"); val smart = track("smart")
-        val store = DownloadStore(dir)
-        save(store, manual); 
-        val smartFile = store.finalFile(smart, "m4a"); smartFile.writeBytes(ByteArray(7)); store.commit(smart, smartFile, smart = true)
-        val reopened = DownloadStore(dir)
-        assertFalse(reopened.song(manual)!!.smart)
-        assertTrue(reopened.song(smart)!!.smart)
-    }
-
     @Test fun removeDeletesTheFile() {
         val dir = folder.newFolder("dl")
         val song = track("x1")

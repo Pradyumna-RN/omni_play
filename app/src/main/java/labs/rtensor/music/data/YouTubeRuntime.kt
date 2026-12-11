@@ -25,11 +25,9 @@ data class PlaybackProblem(val videoId: String, val message: String, val code: S
 /** Bundled, offline JS client. Remote pages never receive the Android bridge. */
 class YouTubeRuntime private constructor(context: Context) {
     private val app = context.applicationContext
-    private val accounts = ProviderAccountStore(app, "youtube_accounts")
-    private val legacySession = AccountSession(app)
-    private var loadedAccounts: StoredAccounts? = null
+    private val session = AccountSession(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val mutableAccount = MutableStateFlow(initialAccountState())
+    private val mutableAccount = MutableStateFlow(AccountState())
     val account = mutableAccount.asStateFlow()
     private val sequence = AtomicLong()
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
@@ -92,62 +90,20 @@ class YouTubeRuntime private constructor(context: Context) {
         mutableAccount.value = mutableAccount.value.copy(connecting = false,
             error = labs.rtensor.music.auth.WebSignInProblem.endedMessage("YouTube", problem))
     }
-    private fun stateFor(set: StoredAccounts, connected: Boolean = false, connecting: Boolean = false,
-        name: String = "", error: String? = null, revision: Long = 0): AccountState {
-        val active = set.selected()
-        return AccountState(connected = connected, connecting = connecting,
-            name = name.ifBlank { active?.name.orEmpty() }, error = error, revision = revision,
-            accounts = set.summaries(), activeId = active?.id.orEmpty(), defaultId = set.defaultId)
-    }
-    private fun initialAccountState(): AccountState {
-        val set = accountSet()
-        return stateFor(set)
-    }
-    private fun accountSet(): StoredAccounts {
-        loadedAccounts?.let { return it }
-        val stored = accounts.read()
-        val migrated = if (stored.accounts.isEmpty()) migrateLegacySession(stored) else stored
-        // A fresh process starts on the default account. The last switch only lasts this run.
-        val value = migrated.defaulted()?.let { account ->
-            if (migrated.selectedId == account.id) migrated
-            else migrated.copy(selectedId = account.id).also { accounts.write(it) }
-        } ?: migrated
-        loadedAccounts = value
-        return value
-    }
-    /** One-time move of the single pre-multi-account session into the new account list. */
-    private fun migrateLegacySession(current: StoredAccounts): StoredAccounts {
-        val raw = legacySession.load() ?: return current
-        val parsed = runCatching { WebSession.parse(JSONObject(raw)) }.getOrNull()
-        legacySession.clear()
-        if (parsed == null) return current
-        val id = java.util.UUID.randomUUID().toString()
-        val migrated = StoredAccounts(
-            accounts = listOf(StoredAccount(id, "YouTube Music", "YouTube Music", parsed.json().toString())),
-            selectedId = id, defaultId = id)
-        accounts.write(migrated)
-        return migrated
-    }
-    private fun publish(set: StoredAccounts, connected: Boolean, connecting: Boolean = false,
-        name: String = "", error: String? = null) {
-        loadedAccounts = set
-        mutableAccount.value = stateFor(set, connected, connecting, name, error, generation + 1)
-    }
     suspend fun acceptWebSession(candidate: WebSession) = accountChange.withLock {
         loadSession()
         val previous = activeSession
         val previousAccount = mutableAccount.value.copy(connecting = false)
         reset()
         try {
-            activeSession = candidate; sessionLoaded = true
-            mutableAccount.value = mutableAccount.value.copy(connecting = true, error = null)
+            activeSession = candidate; sessionLoaded = true; session.save(candidate.json().toString())
+            mutableAccount.value = AccountState(connecting = true)
             val profile = call("verify-session")
-            val name = profile.getString("name").take(120)
-            val (updated, account) = accounts.upsert(name, candidate.json().toString(), candidate.identity())
-            publish(updated, connected = true, name = account.label.ifBlank { account.name })
+            mutableAccount.value = AccountState(connected = true, name = profile.getString("name"), revision = generation + 1)
         } catch (error: Exception) {
             withContext(NonCancellable) {
-                reset(); activeSession = previous; sessionLoaded = true
+                reset(); activeSession = previous
+                if (previous != null) session.save(previous.json().toString()) else session.clear()
                 // Leaving the page while it checks is not a verification failure.
                 mutableAccount.value = previousAccount.copy(error = if (error is CancellationException) previousAccount.error
                     else (error as? SourceException)?.message ?: "Could not verify your YouTube account. Retry sign-in.")
@@ -156,86 +112,19 @@ class YouTubeRuntime private constructor(context: Context) {
         }
     }
     /** True when a YouTube session is active or stored, so signing out has something to remove. */
-    @Synchronized fun hasSession(): Boolean = if (sessionLoaded) activeSession != null else accountSet().selected() != null
-    suspend fun switchAccount(id: String): Boolean = accountChange.withLock {
-        val set = accountSet()
-        val target = set.account(id) ?: return@withLock false
-        val parsed = runCatching { WebSession.parse(JSONObject(target.session)) }.getOrNull()
-            ?: run {
-                val cleaned = accounts.remove(id); loadedAccounts = cleaned
-                publish(cleaned, connected = mutableAccount.value.connected, name = mutableAccount.value.name,
-                    error = "This saved YouTube sign-in is no longer valid. Add the account again.")
-                return@withLock false
-            }
-        val previous = activeSession
-        val previousAccount = mutableAccount.value
-        reset()
-        try {
-            activeSession = parsed; sessionLoaded = true
-            mutableAccount.value = stateFor(set, connecting = true)
-            val profile = call("verify-session")
-            val name = profile.getString("name").take(120)
-            val setNow = accountSet()
-            val persisted = setNow.copy(selectedId = id, accounts = setNow.accounts.map {
-                if (it.id == id) it.copy(name = name, session = parsed.json().toString()) else it
-            })
-            accounts.write(persisted)
-            publish(persisted, connected = true, name = persisted.account(id)?.label.orEmpty().ifBlank { name })
-            true
-        } catch (error: Exception) {
-            withContext(NonCancellable) {
-                reset(); activeSession = previous; sessionLoaded = true
-                mutableAccount.value = previousAccount.copy(connecting = false, error = if (error is CancellationException) previousAccount.error
-                    else (error as? SourceException)?.message ?: "Could not switch to this YouTube account. Retry.")
-            }
-            false
-        }
-    }
+    @Synchronized fun hasSession(): Boolean = if (sessionLoaded) activeSession != null else session.isStored()
     suspend fun disconnect() = accountChange.withLock {
-        val set = accountSet()
-        val active = set.selected() ?: return@withLock
-        removeAccountLocked(active.id)
-    }
-    suspend fun removeAccount(id: String) = accountChange.withLock { removeAccountLocked(id) }
-    private suspend fun removeAccountLocked(id: String) {
-        val set = accountSet()
-        val wasActive = set.selected()?.id == id
-        val updated = accounts.remove(id)
-        loadedAccounts = updated
-        if (!wasActive) { publish(updated, mutableAccount.value.connected, name = mutableAccount.value.name); return }
-        reset(); activeSession = null; sessionLoaded = true
-        val next = updated.selected()
-        if (next == null) { publish(updated, connected = false); mutableProblem.value = null; return }
-        val parsed = runCatching { WebSession.parse(JSONObject(next.session)) }.getOrNull()
-        if (parsed == null) {
-            val cleaned = accounts.remove(next.id); loadedAccounts = cleaned
-            publish(cleaned, connected = false, error = "A saved YouTube sign-in is no longer valid. Add the account again.")
-            return
-        }
-        activeSession = parsed
-        try {
-            mutableAccount.value = stateFor(updated, connecting = true)
-            val profile = call("verify-session")
-            publish(updated, connected = true, name = profile.getString("name").take(120))
-        } catch (error: Exception) {
-            activeSession = null
-            publish(updated, connected = false, error = (error as? SourceException)?.message ?: "Could not switch to the next YouTube account.")
-        }
-    }
-    fun renameAccount(id: String, label: String) {
-        val updated = accounts.rename(id, label)
-        publish(updated, mutableAccount.value.connected, connecting = mutableAccount.value.connecting,
-            name = updated.account(id)?.label.orEmpty().ifBlank { mutableAccount.value.name })
-    }
-    fun setDefaultAccount(id: String) {
-        val updated = accounts.setDefault(id)
-        publish(updated, mutableAccount.value.connected, connecting = mutableAccount.value.connecting,
-            name = mutableAccount.value.name)
+        reset(); activeSession = null; sessionLoaded = true; session.clear()
+        mutableAccount.value = AccountState(); mutableProblem.value = null
     }
     @Synchronized private fun loadSession(): WebSession? {
         if (!sessionLoaded) {
-            val selected = accountSet().selected()
-            activeSession = selected?.let { runCatching { WebSession.parse(JSONObject(it.session)) }.getOrNull() }
+            val stored = session.load()
+            activeSession = stored?.let { runCatching { WebSession.parse(JSONObject(it)) }.getOrNull() }
+            // Legacy TV OAuth credentials must never be reused as a web session.
+            if (stored != null && activeSession == null) {
+                session.clear(); mutableAccount.value = AccountState(error = "Sign in again with YouTube to replace the old TV connection.")
+            }
             sessionLoaded = true
         }
         return activeSession
@@ -293,26 +182,9 @@ class YouTubeRuntime private constructor(context: Context) {
             when (type) {
                 "metadata" -> runCatching { YouTubeMetadata.parse(data) }.onSuccess { mutableMetadata.tryEmit(it) }
                 "ready" -> ready.complete(Unit)
-                "connected" -> {
-                    val set = accountSet()
-                    val name = data.optString("name").take(120)
-                    // The event names the session that is active right now. During a switch or a new
-                    // sign-in the selected account is still the previous one, so matching on identity
-                    // keeps that account's channel name from being overwritten with the new one.
-                    val identity = activeSession?.identity().orEmpty()
-                    val target = set.accounts.firstOrNull {
-                        identity.isNotBlank() && runCatching { WebSession.parse(JSONObject(it.session)).identity() }.getOrNull() == identity
-                    }
-                    if (target != null && name.isNotBlank() && target.name != name) {
-                        val updated = set.copy(accounts = set.accounts.map { if (it.id == target.id) it.copy(name = name) else it })
-                        loadedAccounts = updated
-                        mutableAccount.value = stateFor(updated, connected = true,
-                            name = updated.account(target.id)?.label.orEmpty().ifBlank { name }, revision = epoch + 1)
-                    } else mutableAccount.value = stateFor(set, connected = true, name = name.ifBlank { mutableAccount.value.name }, revision = epoch + 1)
-                }
-                "signed-out" -> mutableAccount.value = stateFor(accountSet(), connected = false, name = mutableAccount.value.name)
-                "auth-error" -> mutableAccount.value = stateFor(accountSet(), connected = false,
-                    name = mutableAccount.value.name, error = data.optString("message", "Reconnect your YouTube account."))
+                "connected" -> mutableAccount.value = AccountState(connected = true, name = data.optString("name").take(120), revision = epoch + 1)
+                "signed-out" -> mutableAccount.value = AccountState()
+                "auth-error" -> mutableAccount.value = AccountState(error = data.optString("message", "Reconnect your YouTube account."))
 
             }
         }

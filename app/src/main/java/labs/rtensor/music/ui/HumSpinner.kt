@@ -31,7 +31,7 @@ import kotlin.math.sin
 internal fun HumSpinner(modifier: Modifier = Modifier.size(22.dp), color: Color = MaterialTheme.colorScheme.primary) {
     val reduced = LocalReducedMotion.current
     val transition = rememberInfiniteTransition(label = "hum spinner")
-    val phase by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(PulseMs, easing = LinearEasing), RepeatMode.Restart), label = "phase")
+    val phase by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart), label = "phase")
     Canvas(modifier.semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }) {
         val bars = 4
         val gap = size.width * .14f

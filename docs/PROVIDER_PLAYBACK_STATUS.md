@@ -90,7 +90,7 @@ carrier-local reconstruction has known upstream fidelity limits. Its latency
 report and filter tail are retained; no zero-latency or bit-perfect claim is made.
 
 See [PLAYBACK_SOURCES.md](PLAYBACK_SOURCES.md) and
-[decoder-openjoc/README.md](decoder-openjoc/README.md) for setup and limits.
+[decoder-openjoc/README.md](../decoder-openjoc/README.md) for setup and limits.
 
 Final integrated validation passes 156 app tests, 88 DSP tests and 7 decoder tests
 (251 total, no failures/errors/skips), Android lint and all three exact-library APK

@@ -215,7 +215,7 @@ private fun ShelfButton(label: String, onClick: () -> Unit) {
 internal fun ShelfLoading() {
     val reduced = LocalReducedMotion.current
     val pulse by rememberInfiniteTransition(label = "shelf loading").animateFloat(.55f, 1f,
-        infiniteRepeatable(tween(PulseMs, easing = LinearEasing), RepeatMode.Reverse), label = "pulse")
+        infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "pulse")
     val block = MaterialTheme.colorScheme.onSurface.copy(alpha = .09f)
     Column(Modifier.fillMaxWidth().graphicsLayer { alpha = if (reduced) .8f else pulse }
         .clearAndSetSemantics { contentDescription = "Loading songs" },
@@ -304,7 +304,7 @@ private val TileSize = 112.dp
 private fun TileGrid(tracks: List<Track>, onPlay: (Track) -> Unit) {
     val state = rememberLazyGridState()
     val rows = if (tracks.size >= 4) 2 else 1
-    LazyHorizontalGrid(GridCells.Fixed(rows), Modifier.fillMaxWidth().height((TileSize + 74.dp) * rows + 12.dp * (rows - 1)).testTag("shelf:again"),
+    LazyHorizontalGrid(GridCells.Fixed(rows), Modifier.fillMaxWidth().height((TileSize + 46.dp) * rows + 12.dp * (rows - 1)).testTag("shelf:again"),
         state = state, flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
         verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsIndexed(tracks, key = { _, t -> "again:${t.libraryKey()}" }, contentType = { _, _ -> "tile" }) { _, track ->
@@ -327,10 +327,10 @@ private fun Tile(track: Track, onClick: () -> Unit) {
         Artwork(track, frame, size = TileSize)
         Text(track.title, Modifier.padding(top = 6.dp), fontFamily = if (look.soft) ShelfSoft else ShelfArchivo,
             fontWeight = if (look.soft) FontWeight.Medium else FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 17.sp,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, color = scheme.onBackground)
+            maxLines = 1, overflow = TextOverflow.Ellipsis, color = scheme.onBackground)
         Text(if (look.classic) track.artist.uppercase(Locale.ROOT) else track.artist,
             style = if (look.classic) MonoSmall.copy(fontSize = 10.sp) else TextStyle(fontFamily = if (look.soft) ShelfSoft else ShelfArchivo, fontSize = 12.sp, lineHeight = 16.sp),
-            maxLines = 2, overflow = TextOverflow.Ellipsis, color = scheme.onSurfaceVariant)
+            maxLines = 1, overflow = TextOverflow.Ellipsis, color = scheme.onSurfaceVariant)
     }
 }
 
@@ -386,5 +386,3 @@ private fun MixCard(mix: HomeMix, onClick: () -> Unit) {
         }
     }
 }
-
-

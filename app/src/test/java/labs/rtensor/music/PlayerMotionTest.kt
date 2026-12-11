@@ -36,7 +36,7 @@ class PlayerMotionTest {
     private val three = one.copy(id = "fixture:three", title = "Night Windows", artist = "Elian")
     private val queue = listOf(one, two, three)
     private fun initial() = MusicState(look = labs.rtensor.music.data.LookChoice.ROOM, current = one, queue = queue, queueIndex = 0, durationMs = one.durationMs, theme = "light", reducedMotion = false)
-    private fun cover(track: Track = one) = compose.onNodeWithContentDescription("Cover for ${track.title}. Swipe left for next, right for previous, down to minimize.")
+    private fun cover(track: Track = one) = compose.onNodeWithContentDescription("Cover for ${track.title}. Swipe left for next, right for previous.")
     private fun frame(ms: Long = 32) {
         // Include Android measure/layout between frames, as a real choreographer does.
         // A single large virtual-clock jump can finish Compose work before layout starts it.
@@ -86,9 +86,9 @@ class PlayerMotionTest {
         capture("cover-sequence-000")
         repeat(18) { index ->
             frame(16); capture("cover-sequence-${(index + 1).toString().padStart(3, '0')}")
-            if (compose.onAllNodesWithContentDescription("Cover for ${one.title}. Swipe left for next, right for previous, down to minimize.").fetchSemanticsNodes().isNotEmpty())
+            if (compose.onAllNodesWithContentDescription("Cover for ${one.title}. Swipe left for next, right for previous.").fetchSemanticsNodes().isNotEmpty())
                 assertTrue(x(cover()) <= dragged + 1f)
-            if (compose.onAllNodesWithContentDescription("Cover for ${two.title}. Swipe left for next, right for previous, down to minimize.").fetchSemanticsNodes().isNotEmpty())
+            if (compose.onAllNodesWithContentDescription("Cover for ${two.title}. Swipe left for next, right for previous.").fetchSemanticsNodes().isNotEmpty())
                 assertEquals(settledX, x(cover(two)), 1f)
         }
         frame(300)
@@ -193,19 +193,6 @@ class PlayerMotionTest {
         compose.onNodeWithText("Up next").assertIsDisplayed()
         compose.onNodeWithText(two.title).assertIsDisplayed()
         capture("queue-under-player")
-    }
-
-    @Test fun humPlayerScrollsTheCoverAndControlsAwayWithTheQueue() {
-        compose.setContent { MusicApp(initial().copy(look = labs.rtensor.music.data.LookChoice.HUM, reducedMotion = true), initialPage = "now") }
-        fun coverTop() = cover().fetchSemanticsNode().layoutInfo.coordinates.positionInRoot().y
-        val before = coverTop()
-        cover().performTouchInput { swipeUp(durationMillis = 400) }
-        compose.onNodeWithText("Up next").assertIsDisplayed()
-        compose.onNodeWithText(two.title).assertIsDisplayed()
-        // The cover travels up with the page; it must not stay pinned at the top.
-        val after = if (compose.onAllNodesWithContentDescription("Cover for ${one.title}. Swipe left for next, right for previous, down to minimize.").fetchSemanticsNodes().isEmpty()) null else coverTop()
-        assertTrue("Cover did not scroll away: before=$before after=$after", after == null || after < before - 40f)
-        capture("hum-queue-under-player")
     }
 
     @Test fun miniPlayerSwipeUpOpensAndBackReturnsToTheMiniPlayer() {

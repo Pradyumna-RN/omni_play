@@ -30,7 +30,7 @@ libraries. The public JNI adapter links them dynamically. DMR is unchanged.
   mixer can still convert audio; this is not a bit-perfect hardware guarantee.
 - This decoder module handles clear encoded audio. Apple account and protected
   media handling live in the app module, before this decoder; see
-  [the account integration](../APPLE_ACCOUNT_PLAYBACK.md).
+  [the account integration](../docs/APPLE_ACCOUNT_PLAYBACK.md)).
 
 ## Build and replace the decoder
 

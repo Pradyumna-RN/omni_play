@@ -5,8 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import labs.rtensor.music.data.AccountSession
 import labs.rtensor.music.data.YouTubeRuntime
 import labs.rtensor.music.data.WebSession
-import labs.rtensor.music.data.ProviderAccountStore
-import labs.rtensor.music.data.StoredAccounts
 import labs.rtensor.music.data.ProviderTransport
 import labs.rtensor.music.updates.AppIdentity
 import labs.rtensor.music.updates.GitHubUpdater
@@ -42,10 +40,6 @@ class AccountAndUpdateTest {
         assertFalse(ProviderTransport.isMediaUrl("https://googlevideo.com.attacker.test/videoplayback"))
         assertTrue(ProviderTransport.isProofUrl("https://jnn-pa.googleapis.com/\$rpc/google.internal.waa.v1.Waa/GenerateIT"))
         assertFalse(ProviderTransport.isProofUrl("https://music.youtube.com/youtubei/v1/browse"))
-        assertTrue(ProviderTransport.isSuggestionUrl("https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&ds=yt&q=a"))
-        listOf("https://suggestqueries-clients6.youtube.com.attacker.test/complete/search",
-            "https://suggestqueries-clients6.youtube.com/youtubei/v1/browse",
-            "https://music.youtube.com/complete/search").forEach { assertFalse(it, ProviderTransport.isSuggestionUrl(it)) }
     }
     @Test fun accountCookiesAndAuthorizationCannotReachMediaOrTheProofSandbox() {
         val session = WebSession("SAPISID=synthetic-session", "visitor")
@@ -56,8 +50,6 @@ class AccountAndUpdateTest {
         assertEquals("SAPISIDHASH synthetic-auth", youtube.header("Authorization"))
         val media = ProviderTransport().request("https://r1-test.googlevideo.com/videoplayback", options, "real-browser-agent", session)
         val proof = ProviderTransport(proofOnly = true).request("https://jnn-pa.googleapis.com/\$rpc/google.internal.waa.v1.Waa/GenerateIT", options, "real-browser-agent", session)
-        val suggestions = ProviderTransport().request("https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&q=a", options, "real-browser-agent", session)
-        assertNull(suggestions.header("Cookie"))
         listOf(media, proof).forEach { request ->
             assertNull(request.header("Cookie")); assertNull(request.header("Authorization")); assertNull(request.header("X-Goog-Authuser"))
         }
@@ -73,33 +65,8 @@ class AccountAndUpdateTest {
         assertTrue(runCatching { WebSession.parse(JSONObject(session.toString()).put("cookie", "SAPISID=a\r\nCookie: injected")) }.isFailure)
         assertTrue(runCatching { WebSession.parse(JSONObject(session.toString()).put("authUser", 100)) }.isFailure)
     }
-    @Test fun twoAccountsWithTheSameDisplayNameStaySeparate() {
-        val context: Context = ApplicationProvider.getApplicationContext()
-        val key = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
-        val store = ProviderAccountStore(context, "youtube_accounts_same_name", AccountSession(context, "youtube_accounts_same_name") { key })
-        store.write(StoredAccounts())
-        val (afterFirst, first) = store.upsert("Alex", "{\"kind\":\"youtube-web\",\"cookie\":\"SAPISID=one\"}", "identity-one")
-        val (afterSecond, second) = store.upsert("Alex", "{\"kind\":\"youtube-web\",\"cookie\":\"SAPISID=two\"}", "identity-two")
-        assertEquals(2, afterSecond.accounts.size)
-        assertNotEquals(first.id, second.id)
-        // Re-signing in to the first account refreshes it instead of adding a third entry.
-        val (afterRefresh, refreshed) = store.upsert("Alex", "{\"kind\":\"youtube-web\",\"cookie\":\"SAPISID=one-fresh\"}", "identity-one")
-        assertEquals(2, afterRefresh.accounts.size)
-        assertEquals(first.id, refreshed.id)
-        assertTrue(refreshed.session.contains("one-fresh"))
-        assertEquals(afterFirst.accounts.single().id, first.id)
-    }
-    @Test fun sessionIdentitySeparatesGoogleAccountsAndChannels() {
-        val one = WebSession("SAPISID=session-one; SID=id", "visitor")
-        val two = WebSession("SAPISID=session-two; SID=id", "visitor")
-        assertTrue(one.identity().isNotBlank())
-        assertNotEquals(one.identity(), two.identity())
-        assertEquals(one.identity(), one.copy().identity())
-        // A channel's own data-sync id is more precise than the shared Google session.
-        assertNotEquals(WebSession("SAPISID=one", "v", dataSyncId = "111||222").identity(),
-            WebSession("SAPISID=one", "v", dataSyncId = "333||222").identity())
-    }
-    @Test fun capturedPlayerMetadataRoundTripsWithoutAcceptingUntrustedScriptUrls() {        val json = WebSession("SAPISID=fixture-cookie", "visitor", playerScript = "/s/player/fixture/player_ias.vflset/en_US/base.js", musicContentBoundGvs = false).json()
+    @Test fun capturedPlayerMetadataRoundTripsWithoutAcceptingUntrustedScriptUrls() {
+        val json = WebSession("SAPISID=fixture-cookie", "visitor", playerScript = "/s/player/fixture/player_ias.vflset/en_US/base.js", musicContentBoundGvs = false).json()
         val parsed = WebSession.parse(json)
         assertEquals(false, parsed.musicContentBoundGvs)
         assertEquals("/s/player/fixture/player_ias.vflset/en_US/base.js", parsed.playerScript)
@@ -154,6 +121,26 @@ class AccountAndUpdateTest {
         }
         val list = JSONArray().put(release("v0.3.0")).put(release("v0.10.0")).put(release("v9.0.0", true))
         assertEquals("0.10.0", GitHubUpdater.selectRelease(list, "0.2.0")?.version)
+    }
+    @Test fun releasesNamedAfterTheAppAreFoundAndPreferredOverTheLegacyName() {
+        val tag = "v0.4.0-beta.4"
+        fun asset(name: String) = JSONObject().put("name", name).put("size", 100)
+            .put("browser_download_url", "https://github.com/RTensorLabs/music-app/releases/download/$tag/$name")
+        fun release(vararg names: String) = JSONObject().put("tag_name", tag).put("draft", false)
+            .put("assets", JSONArray().apply { names.forEach { put(asset(it)) } })
+        val both = GitHubUpdater.selectRelease(JSONArray().put(release("music-release.apk", "Hum.apk", "SHA256SUMS")), "0.4.0-beta.3")
+        assertEquals("Hum.apk", both?.apkName)
+        val legacyOnly = GitHubUpdater.selectRelease(JSONArray().put(release("music-release.apk", "SHA256SUMS")), "0.4.0-beta.3")
+        assertEquals("music-release.apk", legacyOnly?.apkName)
+    }
+    @Test fun theUpdateCarriesItsReleaseNotesAndToleratesAMissingBody() {
+        val tag = "v0.4.0-beta.6"
+        fun asset(name: String) = JSONObject().put("name", name).put("size", 100)
+            .put("browser_download_url", "https://github.com/RTensorLabs/music-app/releases/download/$tag/$name")
+        fun release(body: Any?) = JSONObject().put("tag_name", tag).put("draft", false).put("body", body)
+            .put("assets", JSONArray().put(asset("Hum.apk")).put(asset("SHA256SUMS")))
+        assertEquals("### New\n- Thing", GitHubUpdater.selectRelease(JSONArray().put(release("### New\n- Thing")), "0.4.0-beta.5")?.notes)
+        assertEquals("", GitHubUpdater.selectRelease(JSONArray().put(release(JSONObject.NULL)), "0.4.0-beta.5")?.notes)
     }
     @Test fun integratedMusicOtaUpdatesStableAndPrivatePreviewInstallations() {
         val tag = "v0.3.41"

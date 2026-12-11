@@ -8,7 +8,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -125,7 +124,7 @@ class SpotifyLoginActivity : ComponentActivity() {
                     }
                 }
                 ensureActive()
-                setResult(RESULT_OK, Intent().putExtra(SESSION, runtime.currentCookie())); finish()
+                setResult(RESULT_OK); finish()
             } catch (_: TimeoutCancellationException) {
                 busy = false; attemptedAutoConnect = false
                 show(SpotifySignInProblem.SLOW)
@@ -151,8 +150,6 @@ class SpotifyLoginActivity : ComponentActivity() {
     companion object {
         /** Result extra: a short, fixed reason when sign-in ends without a connection. */
         const val PROBLEM = "labs.rtensor.music.spotify.PROBLEM"
-        /** Result extra: the verified account's sp_dc/sp_key cookie, saved by the account vault. */
-        const val SESSION = "labs.rtensor.music.spotify.SESSION"
         internal const val INSTRUCTIONS = "Sign in on Spotify's page below. When Spotify opens, your account connects automatically. If it doesn't, tap Connect."
         internal const val FINISH_FIRST = "Sign in on Spotify's page below first. Its own Continue and Log in buttons are in the page; tap Connect once Spotify has signed you in."
         internal const val RESTARTED = "Android closed the sign-in page while Music was in the background. Sign in again; if Spotify already signed you in, it connects automatically."
@@ -173,13 +170,13 @@ internal fun SpotifyLoginScreen(pageUrl: String, message: String, busy: Boolean,
             }
             Text(runCatching { android.net.Uri.parse(pageUrl).host }.getOrNull() ?: "Spotify sign-in",
                 fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp))
-            Text(message, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(16.dp))
+            Text(message, fontSize = 14.sp, lineHeight = 18.sp, modifier = Modifier.padding(16.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 TextButton(onClick = onSignIn, enabled = !busy) { Text("Sign in") }
                 TextButton(onClick = onReload, enabled = !busy) { Text("Reload") }
             }
             if (busy || loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Box(Modifier.weight(1f).fillMaxWidth().background(androidx.compose.ui.graphics.Color.White)) { browser() }
+            Box(Modifier.weight(1f).fillMaxWidth()) { browser() }
         }
     }
 }

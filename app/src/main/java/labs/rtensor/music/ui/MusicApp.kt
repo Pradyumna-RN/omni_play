@@ -1,10 +1,6 @@
 package labs.rtensor.music.ui
 
 import android.app.Activity
-import android.content.pm.ActivityInfo
-import android.content.res.Configuration
-import androidx.compose.ui.platform.LocalConfiguration
-import kotlinx.coroutines.withTimeoutOrNull
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
@@ -18,18 +14,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,13 +53,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.*
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -104,8 +91,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.graphics.luminance
@@ -131,18 +116,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.media3.common.Player
-import labs.rtensor.music.recommendations.RecommendationEngine
 import labs.rtensor.music.data.Recommender
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -161,10 +136,6 @@ import labs.rtensor.music.data.FeedEntry
 import labs.rtensor.music.data.FeedSection
 import labs.rtensor.music.data.ListeningHistory
 import labs.rtensor.music.data.PlayEvent
-import labs.rtensor.music.data.LyricsTranslator
-import labs.rtensor.music.data.SyncedLyricsSource
-import labs.rtensor.music.data.LyricLine
-import labs.rtensor.music.data.TranslatedLyrics
 import labs.rtensor.music.BuildConfig
 import labs.rtensor.music.sources.MusicProvider
 import labs.rtensor.music.sources.SourceProtocol
@@ -188,18 +159,9 @@ internal val HumDisplay = FontFamily(
     Font(R.font.bricolage_grotesque, FontWeight.Bold, variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(700))),
     Font(R.font.bricolage_grotesque, FontWeight.ExtraBold, variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(800))),
 )
-/** The "hum" wordmark: one style shared by every placement of it. */
-internal val HumWordmarkStyle = androidx.compose.ui.text.TextStyle(fontFamily = HumDisplay,
-    fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, fontSize = 22.sp, lineHeight = 22.sp, letterSpacing = (-.03).em)
-/** Apple's one face: the platform's own system font. It already carries optical sizing,
- * size-specific tracking, and the user's text-size setting, so the layout scales with type
- * instead of fighting it. Nothing bundled overrides it.
- */
-private val AppleFont = FontFamily.SansSerif
-/** The reading face of the current look: Archivo, DM Sans in Soft, or the system font in Apple. */
+/** The reading face of the current look: Archivo, or DM Sans in Soft. */
 private val font: FontFamily
-    @Composable @ReadOnlyComposable get() = if (LocalLook.current.soft || LocalLook.current.hum) SoftFont
-        else ArchivoFont
+    @Composable @ReadOnlyComposable get() = if (LocalLook.current.soft || LocalLook.current.hum) SoftFont else ArchivoFont
 internal val Mono = FontFamily(Font(R.font.dm_mono_regular), Font(R.font.dm_mono_medium, FontWeight.Medium))
 internal val Ink = Color(0xFF111111)
 internal val Paper = Color(0xFFEDEDEA)
@@ -236,30 +198,26 @@ private val DisplayStyle = TextStyle(fontFamily = Display, fontWeight = FontWeig
 /** Listening room poster type: the condensed face, set uppercase on screen. */
 private val PosterStyle = TextStyle(fontFamily = Display, fontWeight = FontWeight.ExtraBold, letterSpacing = .01.em)
 
-/** Apple's Material roles: the chosen accent (system blue when nothing is chosen), grouped surfaces and the platform's label colours. */
-private fun appleScheme(look: Look, accent: AccentColours): ColorScheme {
-    val tint = accent.accent.copy(alpha = if (look.dark) .26f else .16f).compositeOver(look.surface)
-    val onTint = closestLightness(accent.accent) { contrastRatio(it, tint) >= MinTextContrast } ?: look.text
-    return if (look.dark) darkColorScheme(
-        primary = accent.accent, onPrimary = accent.onAccent,
-        background = look.background, onBackground = look.text, surface = look.surface, onSurface = look.text,
-        surfaceVariant = look.panel, onSurfaceVariant = look.muted, outline = look.line, outlineVariant = look.line,
-        secondaryContainer = tint, onSecondaryContainer = onTint,
-        primaryContainer = tint, onPrimaryContainer = onTint,
-        surfaceContainerLowest = look.background, surfaceContainerLow = look.surface, surfaceContainer = look.surface,
-        surfaceContainerHigh = look.surface, surfaceContainerHighest = look.panel,
-    ) else lightColorScheme(
-        primary = accent.accent, onPrimary = accent.onAccent,
-        background = look.background, onBackground = look.text, surface = look.surface, onSurface = look.text,
-        surfaceVariant = look.panel, onSurfaceVariant = look.muted, outline = look.line, outlineVariant = look.line,
-        secondaryContainer = tint, onSecondaryContainer = onTint,
-        primaryContainer = tint, onPrimaryContainer = onTint,
-        surfaceContainerLowest = look.surface, surfaceContainerLow = look.surface, surfaceContainer = look.surface,
-        surfaceContainerHigh = look.surface, surfaceContainerHighest = look.panel,
-    )
-}
+/** Soft's Material roles: the 0.3.31 scheme, with the raspberry adjusted for contrast (see [softLook]). */
+private fun softScheme(look: Look) = if (look.dark) darkColorScheme(
+    primary = SoftRaspberryNight, onPrimary = softOnPrimary(true),
+    background = look.background, onBackground = look.text, surface = look.surface, onSurface = look.text,
+    surfaceVariant = look.panel, onSurfaceVariant = look.muted, outline = look.line, outlineVariant = look.line,
+    secondaryContainer = softContainer(true), onSecondaryContainer = look.text,
+    primaryContainer = softContainer(true), onPrimaryContainer = look.text,
+    surfaceContainerLowest = look.background, surfaceContainerLow = look.surface, surfaceContainer = look.surface,
+    surfaceContainerHigh = look.surface, surfaceContainerHighest = look.panel,
+) else lightColorScheme(
+    primary = SoftRaspberry, onPrimary = softOnPrimary(false),
+    background = look.background, onBackground = look.text, surface = look.surface, onSurface = look.text,
+    surfaceVariant = look.panel, onSurfaceVariant = look.muted, outline = look.line, outlineVariant = look.line,
+    secondaryContainer = softContainer(false), onSecondaryContainer = look.text,
+    primaryContainer = softContainer(false), onPrimaryContainer = look.text,
+    surfaceContainerLowest = look.surface, surfaceContainerLow = look.surface, surfaceContainer = look.surface,
+    surfaceContainerHigh = look.surface, surfaceContainerHighest = look.panel,
+)
 
-/** Hum's Material roles: red accent, near-black surfaces. */
+/** Hum's Material roles: pink accent, plum surfaces. */
 private fun humScheme(look: Look, a: AccentColours) = if (look.dark) darkColorScheme(
     primary = a.accent, onPrimary = a.onAccent,
     background = look.background, onBackground = look.text, surface = look.background, onSurface = look.text,
@@ -309,8 +267,8 @@ private val PageSpring = spring<IntOffset>(dampingRatio = .88f, stiffness = 420f
 private const val EnterMs = 240
 private const val ExitMs = 180
 /** Presses, toggles and indicators settle critically damped: quick, interruptible, no bounce. */
-
-
+private val PressSpring = spring<Float>(dampingRatio = 1f, stiffness = 900f)
+private val IndicatorSpring = spring<Float>(dampingRatio = 1f, stiffness = 520f)
 /** The dock slides on a spring, so a quick open/close never snaps mid-flight. */
 private val DockSpring = spring<IntOffset>(dampingRatio = 1f, stiffness = 480f)
 
@@ -327,20 +285,14 @@ fun MusicTheme(theme: String = "light", darkNavigationBar: Boolean = false, acce
     coverAccent: Color? = null, darkStatusBar: Boolean = false, look: LookChoice = LookChoice.DEFAULT, content: @Composable () -> Unit) {
     val dark = theme == "dark" || (theme == "system" && isSystemInDarkTheme())
     val looks = remember(look, dark) { lookFor(look, dark) }
-    // Classic is the 0.3.32 Signal look: always the Signal orange, never a cover colour. Apple
-    // follows the chosen accent like the other looks, but falls back to system blue when nothing
-    // is chosen; "From the cover" then takes the colour of the artwork that is playing.
+    // Classic is the 0.3.32 Signal look: always the Signal orange, never a cover colour. Soft is
+    // the 0.3.31 design: always its own raspberry.
     val chosen = if (looks.classic) AccentChoice.SIGNAL else accent
     val target = remember(chosen, dark, coverAccent, looks) {
         val tokens = looks
         if (tokens.soft) (if (dark) SoftRaspberryNight else SoftRaspberry).let { AccentColours(it, softOnPrimary(dark), it) }
         else if (tokens.hum && (chosen == AccentChoice.SIGNAL || (chosen == AccentChoice.COVER && coverAccent == null))) (if (dark) HumPink else HumPinkDay).let { AccentColours(it, onAccentFor(it), visibleOnDock(it)) }
-        else {
-            when {
-                tokens.classic -> accentColours(AccentChoice.SIGNAL, dark, null)
-                else -> accentColours(chosen, dark, coverAccent.takeIf { tokens.room })
-            }
-        }
+        else accentColours(chosen, dark, coverAccent.takeIf { tokens.room })
     }
     // Hum's background follows the accent (a fixed colour, or the cover's). It changes with the accent
     // rather than blending, because the look is a static local that would recompose everything per frame.
@@ -353,9 +305,9 @@ fun MusicTheme(theme: String = "light", darkNavigationBar: Boolean = false, acce
     val onDock by animateColorAsState(target.onDock, blend, label = "dock accent")
     // Material components that use the container roles (selected chips) follow the accent too.
     val scheme = remember(tokens, target) {
-        if (tokens.hum) humScheme(tokens, target)
-        else if (tokens.room) roomScheme(tokens)
-        else (if (dark) Dark else Light).copy(primaryContainer = target.accent, onPrimaryContainer = target.onAccent,
+        if (tokens.soft) softScheme(tokens)
+        else if (tokens.hum) humScheme(tokens, target)
+        else (if (tokens.room) roomScheme(tokens) else if (dark) Dark else Light).copy(primaryContainer = target.accent, onPrimaryContainer = target.onAccent,
             secondaryContainer = target.accent, onSecondaryContainer = target.onAccent)
     }
     val view = LocalView.current
@@ -386,9 +338,9 @@ fun MusicTheme(theme: String = "light", darkNavigationBar: Boolean = false, acce
             headlineMedium = if (tokens.soft) base.headlineMedium.copy(fontFamily = SoftFont) else if (tokens.hum) base.headlineMedium.copy(fontFamily = HumDisplay, fontWeight = FontWeight.ExtraBold, letterSpacing = (-.02).em) else base.headlineMedium.copy(fontFamily = Display, fontWeight = FontWeight.ExtraBold),
             headlineSmall = if (tokens.soft) base.headlineSmall.copy(fontFamily = SoftFont) else if (tokens.hum) base.headlineSmall.copy(fontFamily = HumDisplay, fontWeight = FontWeight.ExtraBold, letterSpacing = (-.02).em) else base.headlineSmall.copy(fontFamily = Display, fontWeight = FontWeight.ExtraBold),
         ),
-        // Classic is square: menus, dialogs, sheets and fields lose their corners too. The Listening room
-        // is rounded throughout.
-        shapes = if (tokens.classic) Shapes(
+        // Classic is square: menus, dialogs, sheets and fields lose their corners too. The
+        // Listening room is rounded throughout; Soft keeps Material's own rounded shapes.
+        shapes = if (tokens.soft) Shapes() else if (tokens.classic) Shapes(
             extraSmall = RoundedCornerShape(0.dp), small = RoundedCornerShape(0.dp), medium = RoundedCornerShape(0.dp),
             large = RoundedCornerShape(0.dp), extraLarge = RoundedCornerShape(0.dp),
         ) else Shapes(
@@ -412,12 +364,6 @@ fun SavedMusicTheme(content: @Composable () -> Unit) {
 
 internal val LocalReducedMotion = staticCompositionLocalOf { false }
 
-/** Writes lyrics in English letters: (track id, text). Provided by the app; the default does nothing. */
-internal val LocalLyricsTranslate = staticCompositionLocalOf<suspend (String, String) -> TranslatedLyrics?> { { _, _ -> null } }
-
-/** Time-synced lyrics for a song: (track). Provided by the app; the default has none. */
-internal val LocalSyncedLyrics = staticCompositionLocalOf<suspend (Track) -> List<LyricLine>> { { emptyList() } }
-
 @Composable
 private fun LazyItemScope.motionModifier(): Modifier = if (LocalReducedMotion.current) Modifier else Modifier.animateItem()
 
@@ -434,6 +380,8 @@ fun MusicApp(
     onAccent: (AccentChoice) -> Unit = {},
     onOpenLocal: () -> Unit = {},
     onChooseMasters: () -> Unit = {},
+    onImportFolder: () -> Unit = {},
+    onExportDownloads: () -> Unit = {},
     onClearMasters: () -> Unit = {},
     onConnectSource: (MusicProvider, SourceProtocol, String, String) -> Unit = { _, _, _, _ -> },
     onRemoveSource: (String) -> Unit = {},
@@ -444,8 +392,7 @@ fun MusicApp(
     initialPage: String = "home",
     onRefreshFeed: () -> Unit = {}, onMoreFeed: () -> Unit = {}, onBrowse: (FeedEntry) -> Unit = {}, onRetryCollection: () -> Unit = {},
     onConnect: () -> Unit = {}, onWebSignIn: () -> Unit = {}, onDisconnect: () -> Unit = {}, onCancelConnect: () -> Unit = {}, onRefreshExplore: () -> Unit = {},
-    onSwitchYouTubeAccount: (String) -> Unit = {}, onRemoveYouTubeAccount: (String) -> Unit = {},
-    onRenameYouTubeAccount: (String, String) -> Unit = { _, _ -> }, onDefaultYouTubeAccount: (String) -> Unit = {},
+    onGoogleSignIn: () -> Unit = {}, onGoogleSignOut: () -> Unit = {}, onCancelGoogle: () -> Unit = {},
     onCheckUpdates: () -> Unit = {}, onDownloadUpdate: () -> Unit = {}, onInstallUpdate: () -> Unit = {},
     onAutoplay: (Boolean) -> Unit = {}, onTrackHistory: (Boolean) -> Unit = {}, onRemovePlay: (PlayEvent) -> Unit = {}, onRefreshForYou: () -> Unit = {},
     onRetryRadio: () -> Unit = {}, onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics? = { null },
@@ -456,23 +403,14 @@ fun MusicApp(
     audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>? = null,
     onMetering: (Boolean) -> Unit = {},
     onDeveloperOptions: (Boolean) -> Unit = {},
-    player: Player? = null,
-    onVideoPlayback: (Boolean) -> Unit = {},
-    onVideoQuality: (Int) -> Unit = {},
     onRecommendationEngine: (labs.rtensor.music.recommendations.RecommendationEngine) -> Unit = {},
-    onSmartDownloads: (Boolean) -> Unit = {},
-    onSmartDownloadsRange: (Int) -> Unit = {},
     onConnectSpotify: () -> Unit = {}, onDisconnectSpotify: () -> Unit = {},
-    onSwitchSpotifyAccount: (String) -> Unit = {}, onRemoveSpotifyAccount: (String) -> Unit = {},
-    onRenameSpotifyAccount: (String, String) -> Unit = { _, _ -> }, onDefaultSpotifyAccount: (String) -> Unit = {},
     onMoreCollection: () -> Unit = {},
     songActions: SongActionCallbacks = SongActionCallbacks(),
     onSuggestion: (String) -> Unit = {},
     onHomeFilter: (String?) -> Unit = {},
     onBrowseNavigation: (FeedEntry, Boolean) -> Unit = { entry, _ -> onBrowse(entry) },
     onCollectionBack: () -> Boolean = { false },
-    onPlayNext: () -> Unit = {}, onCancelNext: () -> Unit = {},
-    onFullScreen: (Boolean) -> Unit = {},
 ) {
     val startPage = if (initialPage == "saved") "library" else initialPage
     var page by rememberSaveable { mutableStateOf(startPage) }
@@ -486,11 +424,8 @@ fun MusicApp(
     var root by rememberSaveable { mutableStateOf(startPage.takeIf { it in rootPages } ?: "home") }
     val browserStates = rememberSaveableStateHolder()
     val collectionStates = rememberSaveableStateHolder()
-    // Re-group when a listen is counted: heard songs drop out of "New to your ears". The
-    // remaining order is preserved, and opening the player alone never repartitions.
-    val homeRecommendations = remember(state.feed, state.forYou, state.trackHistory, state.playEvents) {
-        homeRecommendationGroups(state)
-    }
+    // Opening the player must not repartition the shelves when the selected song enters history.
+    val homeRecommendations = remember(state.feed, state.forYou, state.trackHistory) { homeRecommendationGroups(state) }
     val exploreContent = remember(state.explore, state.feed, state.feedContinuations) { exploreShelves(state.explore, state.feed + state.feedContinuations) }
     val homeScroll = rememberLazyListState()
     val exploreScroll = rememberLazyListState()
@@ -540,34 +475,16 @@ fun MusicApp(
     var lastTrack by remember { mutableStateOf(state.current) }
     if (state.current != null) lastTrack = state.current
     // Only "From the cover" reads the artwork; other choices never load it for colour. Classic
-    // always uses the Signal orange, so it never reads it either.
-    val cover = if (state.accent == AccentChoice.COVER && (state.look == LookChoice.ROOM || state.look == LookChoice.HUM))
-        rememberCoverColours(state.current?.artwork) else null
+    // always uses the Signal orange, so it never reads the artwork either.
+    val cover = if (state.accent == AccentChoice.COVER && (state.look == LookChoice.ROOM || state.look == LookChoice.HUM)) rememberCoverColours(state.current?.artwork) else null
     // The channel monitor, the room and the level meter can all want live levels; metering runs
     // while any of them does, so one leaving the screen never switches it off for another.
     val metering = remember { MeteringClaims() }
     metering.sink = onMetering
     // The player takes a deep tone from the cover; every other page stays paper/ink.
     val tones = remember(cover) { cover?.let { playerTones(it.deep) } }?.takeIf { page == "now" }
-    // The player is a full-window sheet. It slides over the destination, which is already
-    // composed underneath, so header and dock never snap; one offset shared with NowScreen
-    // carries the downward drag continuously into the exit.
-    val playerLift = remember { mutableFloatStateOf(0f) }
-    val playerTones = remember(cover) { cover?.let { playerTones(it.deep) } }
-    val playerHandoff = remember { Animatable(0f) }
-    var playerReturning by remember { mutableStateOf(false) }
-    LaunchedEffect(page) { if (page == "now") playerLift.floatValue = 0f }
-    LaunchedEffect(playerReturning) {
-        if (!playerReturning) return@LaunchedEffect
-        playerHandoff.snapTo(1f)
-        delay(32)
-        playerHandoff.animateTo(0f, tween(if (reduced) 0 else 220, easing = EmphasizedDecelerate))
-        playerReturning = false
-    }
     CompositionLocalProvider(LocalReducedMotion provides reduced, LocalPlayerTones provides tones,
-        LocalHomeFilterSelect provides onHomeFilter, LocalPlaySongs provides ::play,
-        LocalLyricsTranslate provides { id, text -> onTranslateLyrics(id, text) },
-        LocalSyncedLyrics provides { track -> onSyncedLyrics(track) },
+        LocalHomeFilterSelect provides onHomeFilter, LocalPlaySongs provides ::play, LocalLyricsTranslate provides onTranslateLyrics, LocalSyncedLyrics provides onSyncedLyrics,
         LocalFeedSectionOpen provides { section ->
             if (page != "feed-section") {
                 expandedFromExplore = page == "explore" && exploreTab != "for-you"
@@ -577,32 +494,22 @@ fun MusicApp(
             expandedSectionTitle = section?.title
             page = if (section == null) "provider-feed" else "feed-section"
         }) {
-        // Apple's dock is a light, translucent bar; the other looks' dock is always dark.
-        MusicTheme(state.theme, darkNavigationBar = page in rootPages + listOf("collection", "provider-feed", "feed-section") || tones != null, accent = state.accent,
+        // Soft's dock is its light surface; the other looks' dock is always dark.
+        MusicTheme(state.theme, darkNavigationBar = (state.look != LookChoice.SOFT && page in rootPages + listOf("collection", "provider-feed", "feed-section")) || tones != null, accent = state.accent,
             coverAccent = cover?.accent, darkStatusBar = tones != null, look = state.look) {
     SongActionsHost(state, songActions, onSave, onPlay = { play(it, listOf(it)) },
         onArtist = { onQuery(it); onSearch(); page = root }) {
-            Box(Modifier.fillMaxSize()) {
             Scaffold(
                 topBar = {
-                    OnPlayerTones(Modifier.background(tones?.top ?: Color.Transparent)
-                        .then(if (page == "now") Modifier.clearAndSetSemantics { } else Modifier)) {
-                        AppHeader(page, searchOpen, onHome = { navigate("home") }, onCloseSearch = { searchOpen = false; if (state.query.isNotEmpty()) onQuery(""); keyboard?.hide() }, onSettings = { navigate("settings") }, onBack = ::goBack,
-                            videoHome = state.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO && page == "home" &&
-                                state.homeFilter?.equals("music", ignoreCase = true) != true,
-                            onSearchRequest = { searchOpen = true },
-                            recommendationEngine = state.recommendationEngine,
-                            spotifyConnected = state.spotifyAccount.connected,
-                            onRecommendationEngine = onRecommendationEngine,
-                            onConnectSpotify = onConnectSpotify) { SearchBar(state, onQuery, onSearch, searchFocus, Modifier.weight(1f)) }
+                    OnPlayerTones(Modifier.background(tones?.top ?: Color.Transparent)) {
+                        AppHeader(page, searchOpen, onHome = { navigate("home") }, onCloseSearch = { searchOpen = false; if (state.query.isNotEmpty()) onQuery(""); keyboard?.hide() }, onSettings = { navigate("settings") }, onBack = ::goBack) { SearchBar(state, onQuery, onSearch, searchFocus, Modifier.weight(1f)) }
                     }
                 },
                 bottomBar = {
                     if (page in rootPages + listOf("collection", "provider-feed", "feed-section")) {
                         // The dock is always dark, in light and dark themes alike.
                         val hum = LocalLook.current.hum
-                        Column(Modifier.background(if (hum) MaterialTheme.colorScheme.background else LocalLook.current.stage).navigationBarsPadding()
-                            .then(if (page == "now") Modifier.clearAndSetSemantics { } else Modifier)) {
+                        Column(Modifier.background(if (hum) MaterialTheme.colorScheme.background else LocalLook.current.stage).navigationBarsPadding()) {
                             if (LocalLook.current.soft) HorizontalDivider(thickness = .5.dp, color = MaterialTheme.colorScheme.outline)
                             AnimatedVisibility(
                                 visible = state.current != null,
@@ -613,17 +520,17 @@ fun MusicApp(
                             }
                             when (LocalLook.current.choice) {
                                 LookChoice.CLASSIC -> ClassicNavigation(if (page !in rootPages) root else page, reduced, ::navigate)
+                                LookChoice.SOFT -> SoftNavigation(if (page !in rootPages) root else page, reduced, ::navigate)
                                 LookChoice.ROOM -> AppNavigation(if (page !in rootPages) root else page, reduced, ::navigate)
-                                LookChoice.SOFT -> HumNavigation(if (page !in rootPages) root else page, reduced, false, ::navigate) { }
+                                // While searching, the pill rises to the top as the search field; closing brings it back.
                                 LookChoice.HUM -> AnimatedVisibility(!searchOpen,
-                                    enter = if (reduced) EnterTransition.None else slideInVertically(tween(SheetMs, easing = EmphasizedDecelerate)) { it } + fadeIn(tween(EnterMs)),
-                                    exit = if (reduced) ExitTransition.None else slideOutVertically(tween(FadeSwapMs, easing = EmphasizedAccelerate)) { it } + fadeOut(tween(QuickMs))) {
+                                    enter = if (reduced) EnterTransition.None else slideInVertically(tween(300, easing = EmphasizedDecelerate)) { it } + fadeIn(tween(EnterMs)),
+                                    exit = if (reduced) ExitTransition.None else slideOutVertically(tween(220, easing = EmphasizedAccelerate)) { it } + fadeOut(tween(QuickMs))) {
                                     HumNavigation(if (page !in rootPages) root else page, reduced, searchOpen, ::navigate) { if (page !in rootPages) navigate(root); searchOpen = true }
                                 }
                             }
                         }
-                    } else Spacer(Modifier.navigationBarsPadding()
-                        .then(if (page == "now") Modifier.clearAndSetSemantics { } else Modifier))
+                    } else Spacer(Modifier.navigationBarsPadding())
                 },
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 containerColor = tones?.bottom ?: MaterialTheme.colorScheme.background,
@@ -634,7 +541,7 @@ fun MusicApp(
                     AnimatedVisibility(
                         visible = state.error != null,
                         enter = if (reduced) EnterTransition.None else expandVertically(tween(EnterMs, easing = EmphasizedDecelerate)) + fadeIn(tween(EnterMs, 60)),
-                        exit = if (reduced) ExitTransition.None else shrinkVertically(tween(ExitMs, easing = EmphasizedAccelerate)) + fadeOut(tween(BlinkMs)),
+                        exit = if (reduced) ExitTransition.None else shrinkVertically(tween(ExitMs, easing = EmphasizedAccelerate)) + fadeOut(tween(120)),
                     ) {
                         // The error is shared, so Retry repeats what actually failed. The ViewModel
                         // names the origin; without one, a search or collection that came back empty
@@ -658,37 +565,31 @@ fun MusicApp(
                     AnimatedVisibility(
                         visible = offered,
                         enter = if (reduced) EnterTransition.None else expandVertically(tween(EnterMs, easing = EmphasizedDecelerate)) + fadeIn(tween(EnterMs, 60)),
-                        exit = if (reduced) ExitTransition.None else shrinkVertically(tween(ExitMs, easing = EmphasizedAccelerate)) + fadeOut(tween(BlinkMs)),
+                        exit = if (reduced) ExitTransition.None else shrinkVertically(tween(ExitMs, easing = EmphasizedAccelerate)) + fadeOut(tween(120)),
                     ) {
                         UpdateBanner(if (offered) state.update else lastOffered, onLater = { laterVersion = state.update.release?.version }, onDownload = onDownloadUpdate,
                             onInstall = onInstallUpdate, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
                     }
                     AnimatedContent(
-                        targetState = when {
-                            showResults -> "search"
-                            page == "now" -> back
-                            else -> page
-                        },
+                        targetState = if (showResults) "search" else page,
                         transitionSpec = {
                             if (reduced) (EnterTransition.None togetherWith ExitTransition.None).using(null)
                             else screenTransition(initialState, targetState)
                         },
-                        label = "screen", modifier = Modifier.weight(1f).then(if (page == "now")
-                            Modifier.clearAndSetSemantics { } // the full-window sheet covers it
-                        else Modifier),
+                        label = "screen", modifier = Modifier.weight(1f),
                     ) { target ->
                         RetainedBrowserScreen(browserStates, target) {
                         when (target) {
-                            "search" -> if (!state.searched) SearchSuggestionList(state, onSuggestion, { play(it, listOf(it)) }) else SearchResults(state, ::play, onSave, onSearch)
+                            "search" -> if (!state.searched) SearchSuggestionList(state, onSuggestion, { play(it, listOf(it)) }) else SearchResults(state, ::play, onSave)
                             "explore" -> ExploreScreen(state, exploreContent, exploreTab, { exploreTab = it }, ::openEntry,
                                 onRefreshFeed, onRefreshExplore, exploreScroll,
                                 active = page == "explore" && !showResults) {
                                 PersonalScreen(state, ::focusSearch, ::play, onToggle, ::openEntry, { onRefreshFeed(); onRefreshForYou() }, onMoreFeed, onConnect,
                                     onOpenPlayer = { navigate("now") }, audioLevels = audioLevels, metering = metering, listState = explorePersonalScroll,
-                                    active = page == "explore" && exploreTab == "for-you" && !showResults, recommendations = homeRecommendations,
-                                    onLyrics = { track -> onLyrics(track) }, onTranslateLyrics = { id, text -> onTranslateLyrics(id, text) }, onSyncedLyrics = { track -> onSyncedLyrics(track) })
+                                    active = page == "explore" && exploreTab == "for-you" && !showResults, recommendations = homeRecommendations)
                             }
-                            "library" -> LibraryScreen(state, ::play, onSave, ::focusSearch, onRemovePlay, onSmartDownloads, onSmartDownloadsRange)
+                            "library" -> LibraryScreen(state, ::play, onSave, ::focusSearch, onRemovePlay)
+                            "now" -> NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, onLyrics, audioLevels, metering)
                             "provider-feed", "feed-section" -> {
                                 val exploreSection = target == "feed-section" && expandedFromExplore
                                 val sections = when { expandedFromCollection && target == "feed-section" -> state.collectionSections
@@ -701,6 +602,7 @@ fun MusicApp(
                                     feedEnded = target == "provider-feed" && state.feedEnded,
                                     homeFilters = if (target == "provider-feed") state.homeFilters else emptyList(), homeFilter = if (target == "provider-feed") state.homeFilter else null),
                                     ::openEntry, when { expandedFromCollection && target == "feed-section" -> onRetryCollection; exploreSection -> onRefreshExplore; else -> onRefreshFeed }, onMoreFeed,
+                                    if (target == "provider-feed") "Your ${state.recommendationEngine.label} feed" else expandedSectionTitle.orEmpty(),
                                     listState = if (target == "provider-feed") providerScroll else sectionScroll, active = page == target, expanded = target == "feed-section")
                             }
                             "collection" -> collectionStates.SaveableStateProvider(state.collectionEntry?.id ?: "pending") {
@@ -708,77 +610,20 @@ fun MusicApp(
                                     feedBusy = state.collectionBusy, feedAppending = state.collectionBusy && state.collectionSections.isNotEmpty(),
                                     feedHasMore = state.collectionHasMore, feedError = state.collectionBrowseError, feedEnded = false,
                                     homeFilters = emptyList(), homeFilter = null), ::openEntry, onRetryCollection, onMoreCollection,
-                                    active = page == "collection")
+                                    state.collectionEntry.title, active = page == "collection")
                                 else CollectionScreen(state, ::play, onSave, onMoreCollection)
                             }
-                            "settings" -> SettingsScreen(state, onTheme, onAccent, onOpenLocal, onChooseMasters, onClearMasters, onClearHistory,
-                                onConnect, onWebSignIn, onDisconnect, onCancelConnect, onCheckUpdates, onDownloadUpdate, onInstallUpdate,
+                            "settings" -> SettingsScreen(state, onTheme, onAccent, onOpenLocal, onChooseMasters, onImportFolder, onExportDownloads, onClearMasters, onClearHistory,
+                                onConnect, onWebSignIn, onDisconnect, onCancelConnect, onGoogleSignIn, onGoogleSignOut, onCancelGoogle, onCheckUpdates, onDownloadUpdate, onInstallUpdate,
                                 onAutoplay, onTrackHistory, onConnectSource, onRemoveSource, onConnectTidal, onDisconnectTidal, onCancelTidal,
                                 onConnectApple, onNativeApple, onDisconnectApple, onCancelApple, onDeveloperOptions,
-                                onRecommendationEngine, onConnectSpotify, onDisconnectSpotify,
-                                onSmartDownloads, onSmartDownloadsRange,
-                                onSwitchYouTubeAccount, onRemoveYouTubeAccount, onRenameYouTubeAccount, onDefaultYouTubeAccount,
-                                onSwitchSpotifyAccount, onRemoveSpotifyAccount, onRenameSpotifyAccount, onDefaultSpotifyAccount)
-                            // The YouTube videos source's non-Music chips are YouTube's own video feed:
-                            // one continuous column of video cards. The Music chip keeps the YouTube
-                            // Music home UI (shelves), matching the YouTube Music source — via
-                            // PersonalScreen which lays out From YouTube, Play it again, New to your
-                            // ears, Your mixes and Recently played.
-                            else -> {
-                                if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO &&
-                                    state.homeFilter?.equals("music", ignoreCase = true) != true) {
-                                    YouTubeVideoFeed(state, ::play, onRefreshFeed, onMoreFeed, onConnect, homeScroll, page == "home" && !showResults)
-                                } else if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO &&
-                                    state.homeFilter?.equals("music", ignoreCase = true) == true) {
-                                    PersonalScreen(state, ::focusSearch, ::play, onToggle, ::openEntry,
-                                        { onRefreshFeed(); onRefreshForYou() }, onMoreFeed, onConnect,
-                                        listState = homeScroll, active = page == "home" && !showResults,
-                                        recommendations = homeRecommendationGroups(state),
-                                        onLyrics = { track -> onLyrics(track) }, onTranslateLyrics = { id, text -> onTranslateLyrics(id, text) }, onSyncedLyrics = { track -> onSyncedLyrics(track) })
-                                } else {
-                                    ProviderHome(state.copy(feed = state.feed + state.feedContinuations), ::openEntry,
-                                        onRefreshFeed, onMoreFeed, listState = homeScroll, active = page == "home" && !showResults)
-                                }
-                            }
+                                onRecommendationEngine, onConnectSpotify, onDisconnectSpotify)
+                            else -> ProviderHome(state.copy(feed = state.feed + state.feedContinuations), ::openEntry,
+                                onRefreshFeed, onMoreFeed, listState = homeScroll, active = page == "home" && !showResults)
                         }
                         }
                     }
                 }
-            }
-            // Full-window player sheet: header, controls and body move as one piece over the
-            // destination, which is already composed. The sheet leaves opaque from the drag's
-            // current offset, so there is no half-faded empty window.
-            AnimatedVisibility(
-                visible = page == "now",
-                enter = if (reduced) EnterTransition.None else slideInVertically(tween(SheetMs, easing = EmphasizedDecelerate)) { it },
-                exit = if (reduced) ExitTransition.None else slideOutVertically(tween(SheetFastMs, easing = EmphasizedAccelerate)) { it },
-            ) {
-                CompositionLocalProvider(LocalPlayerTones provides playerTones) {
-                    Column(Modifier.fillMaxSize()
-                        .offset { IntOffset(0, playerLift.floatValue.toInt()) }
-                        .background(playerTones?.top ?: MaterialTheme.colorScheme.background)
-                        .navigationBarsPadding()) {
-                        OnPlayerTones(Modifier.background(playerTones?.top ?: Color.Transparent)) {
-                            AppHeader("now", false, {},
-                                onHome = { navigate("home") }, onSettings = { navigate("settings") }, onBack = ::goBack,
-                                videoHome = false,
-                                recommendationEngine = state.recommendationEngine,
-                                spotifyConnected = state.spotifyAccount.connected,
-                                onRecommendationEngine = onRecommendationEngine,
-                                onConnectSpotify = onConnectSpotify) { }
-                        }
-                        NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering, ::goBack, cover,
-                            onLyrics = onLyrics, player = player, onVideoPlayback = onVideoPlayback, onVideoQuality = onVideoQuality,
-                            onReturnFromFullScreen = { playerReturning = true },
-                            lift = playerLift,
-                            onPlayNext = onPlayNext, onCancelNext = onCancelNext,
-                            onFullScreen = onFullScreen)
-                    }
-                }
-            }
-            if (playerHandoff.value > 0f) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = playerHandoff.value)))
-            }
             }
         }
     }
@@ -786,59 +631,55 @@ fun MusicApp(
 }
 
 @Composable
-private fun AppHeader(page: String, searchOpen: Boolean, onCloseSearch: () -> Unit, onHome: () -> Unit, onSettings: () -> Unit, onBack: () -> Unit,
-    videoHome: Boolean = false, onSearchRequest: () -> Unit = {},
-    recommendationEngine: RecommendationEngine = RecommendationEngine.YOUTUBE, spotifyConnected: Boolean = false,
-    onRecommendationEngine: (RecommendationEngine) -> Unit = {}, onConnectSpotify: () -> Unit = {},
-    search: @Composable RowScope.() -> Unit) {
+private fun AppHeader(page: String, searchOpen: Boolean, onCloseSearch: () -> Unit, onHome: () -> Unit, onSettings: () -> Unit, onBack: () -> Unit, search: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (page in listOf("now", "settings", "collection", "provider-feed", "feed-section")) {
             val look = LocalLook.current
-            OutlinedIconButton(onClick = onBack, shape = ButtonShape, border = BorderStroke(if (look.classic) 2.dp else 1.dp,
+            // Soft: a plain back arrow and a small spaced caption, as in 0.3.31.
+            if (look.soft) IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+            else OutlinedIconButton(onClick = onBack, shape = ButtonShape, border = BorderStroke(if (look.classic) 2.dp else 1.dp,
                 if (look.classic) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant),
                 modifier = Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.size(20.dp)) }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                val caption = when (page) { "now" -> "Now playing"; "collection" -> "Collection"; "provider-feed" -> "Your feed"; "feed-section" -> "Browse music"; else -> "Settings" }
-                when {
-                    look.classic -> Caption(caption.uppercase(Locale.ROOT))
-                    // In the Listening room the caption is the page's name (Settings has no second title).
-                    else -> Text(caption, Modifier.semantics { heading() }, fontFamily = font, fontSize = 14.sp,
-                        lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                val caption = when (page) { "now" -> "Now playing"; "collection" -> "Collection"; "provider-feed" -> "Your feed"; "feed-section" -> "Discover"; else -> "Settings" }
+                if (look.classic || look.soft) Caption(caption.uppercase(Locale.ROOT))
+                // In the Listening room the caption is the page's name (Settings has no second title).
+                else Text(caption, Modifier.semantics { heading() }, fontFamily = font, fontSize = 14.sp,
+                    lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.width(48.dp))
-        } else if (videoHome) {
-            // YouTube videos Home mirrors YouTube's app bar: the wordmark on the left, then search
-            // and the account target on the right. The search field expands in place when opened.
-            if (LocalLook.current.hum) HumWordmark(page, onHome, recommendationEngine, spotifyConnected,
-                onRecommendationEngine, onConnectSpotify) else AppWordmark(page, onHome)
-            if (searchOpen) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    search()
-                    IconButton(onClick = onCloseSearch, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Close, "Close search", Modifier.size(22.dp)) }
-                }
-            } else {
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onSearchRequest, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Search, "Search YouTube", Modifier.size(22.dp)) }
-                IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.AccountCircle, "Open settings", Modifier.size(26.dp)) }
-            }
         } else {
             // A small monogram stands in for the old wordmark so search can share the row. Like
             // the Home tab, it reports itself as selected while Home is already showing.
             val humSearch = LocalLook.current.hum
             val calm = LocalReducedMotion.current
+            @Composable fun Wordmark() = Column(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(RectangleShape).clickable(onClick = onHome).padding(horizontal = 6.dp, vertical = 8.dp)
+                .semantics { contentDescription = "Music, go home"; selected = page == "home" }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                if (LocalLook.current.hum) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("hum", fontFamily = HumDisplay, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, lineHeight = 22.sp, letterSpacing = (-.03).em)
+                        Box(Modifier.padding(start = 1.dp, bottom = 3.dp).size(6.dp).background(LocalAccent.current.accent, CircleShape))
+                    }
+                } else if (LocalLook.current.soft) {
+                    // Soft's monogram: DM Sans over a thin 12dp raspberry bar.
+                    Text("M", fontFamily = SoftFont, fontSize = 18.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.width(12.dp).height(2.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(1.dp)))
+                } else {
+                    Text("M", style = DisplayStyle, fontSize = 24.sp, lineHeight = 22.sp)
+                    Spacer(Modifier.height(3.dp))
+                    Box(Modifier.width(14.dp).height(4.dp).clip(if (LocalLook.current.classic) RectangleShape else RoundedCornerShape(2.dp)).background(LocalAccent.current.accent))
+                }
+            }
             if (humSearch) {
                 // The dock's search lifts to the top and becomes this field; closing sends it back down.
                 AnimatedVisibility(!searchOpen, enter = if (calm) EnterTransition.None else fadeIn(tween(EnterMs, 80)) + expandHorizontally(tween(EnterMs)),
-                    exit = if (calm) ExitTransition.None else fadeOut(tween(QuickMs)) + shrinkHorizontally(tween(ExitMs))) {
-                        if (LocalLook.current.hum) HumWordmark(page, onHome, recommendationEngine, spotifyConnected,
-                            onRecommendationEngine, onConnectSpotify) else AppWordmark(page, onHome)
-                    }
+                    exit = if (calm) ExitTransition.None else fadeOut(tween(QuickMs)) + shrinkHorizontally(tween(ExitMs))) { Wordmark() }
                 Box(Modifier.weight(1f)) {
                     androidx.compose.animation.AnimatedVisibility(searchOpen, Modifier.fillMaxWidth(),
-                        enter = if (calm) EnterTransition.None else slideInVertically(tween(SearchMs, easing = EmphasizedDecelerate)) { it * 12 } + fadeIn(tween(QuickMs)),
-                        exit = if (calm) ExitTransition.None else slideOutVertically(tween(SlideOffMs, easing = EmphasizedAccelerate)) { it * 12 } + fadeOut(tween(ExitMs))) {
+                        enter = if (calm) EnterTransition.None else slideInVertically(tween(320, easing = EmphasizedDecelerate)) { it * 12 } + fadeIn(tween(QuickMs)),
+                        exit = if (calm) ExitTransition.None else slideOutVertically(tween(260, easing = EmphasizedAccelerate)) { it * 12 } + fadeOut(tween(ExitMs))) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Spacer(Modifier.width(6.dp)); search()
                             IconButton(onClick = onCloseSearch, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Close, "Close search", Modifier.size(22.dp)) }
@@ -850,151 +691,9 @@ private fun AppHeader(page: String, searchOpen: Boolean, onCloseSearch: () -> Un
                     IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Settings, "Open settings", Modifier.size(22.dp)) }
                 }
             } else {
-                AppWordmark(page, onHome)
+                Wordmark()
                 Spacer(Modifier.width(6.dp)); search()
                 IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Settings, "Open settings", Modifier.size(22.dp)) }
-            }
-        }
-    }
-}
-
-/**
- * The app's small wordmark used across looks so code outside [AppHeader] can reuse it.
- */
-@Composable
-private fun AppWordmark(page: String, onHome: () -> Unit) {
-    Column(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(RectangleShape).clickable(onClick = onHome).padding(horizontal = 6.dp, vertical = 8.dp)
-        .semantics { contentDescription = "Music, go home"; selected = page == "home" }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        if (LocalLook.current.hum) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("hum", style = HumWordmarkStyle)
-                Box(Modifier.padding(start = 1.dp, bottom = 3.dp).size(6.dp).background(LocalAccent.current.accent, CircleShape))
-            }
-        } else if (LocalLook.current.soft) {
-            // Soft's monogram: DM Sans over a thin 12dp raspberry bar.
-            Text("M", fontFamily = SoftFont, fontSize = 18.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
-            Box(Modifier.width(12.dp).height(2.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(1.dp)))
-        } else {
-            Text("M", style = DisplayStyle, fontSize = 24.sp, lineHeight = 22.sp)
-            Spacer(Modifier.height(3.dp))
-            Box(Modifier.width(14.dp).height(4.dp).clip(if (LocalLook.current.classic) RectangleShape else RoundedCornerShape(2.dp)).background(LocalAccent.current.accent))
-        }
-    }
-}
-
-/**
- * The Hum wordmark is also the recommendation-source control on Home. Tapping it opens a small
- * menu anchored to the logo; elsewhere in the app it still goes Home.
- */
-@Composable
-private fun HumWordmark(page: String, onHome: () -> Unit, engine: RecommendationEngine,
-    spotifyConnected: Boolean, onEngine: (RecommendationEngine) -> Unit, onConnectSpotify: () -> Unit) {
-    val interactive = page == "home"
-    val reduced = LocalReducedMotion.current
-    var open by remember { mutableStateOf(false) }
-    var hosted by remember { mutableStateOf(false) }
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(open) {
-        if (open) {
-            hosted = true
-            if (reduced) progress.snapTo(1f)
-            else {
-                progress.snapTo(0f)
-                progress.animateTo(1f, spring(dampingRatio = 1f, stiffness = 800f))
-            }
-        } else if (hosted) {
-            if (reduced) progress.snapTo(0f) else progress.animateTo(0f, tween(BlinkMs, easing = EmphasizedAccelerate))
-            hosted = false
-        }
-    }
-    Box {
-        Column(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(RectangleShape)
-            .clickable { if (interactive) open = true else onHome() }
-            .padding(horizontal = 6.dp, vertical = 8.dp)
-            .semantics {
-                contentDescription = if (interactive) "Recommendation source, ${engine.label}. Open menu" else "Music, go home"
-                selected = page == "home"
-            }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("hum", style = HumWordmarkStyle)
-                Box(Modifier.padding(start = 1.dp, bottom = 3.dp).size(6.dp).background(LocalAccent.current.accent, CircleShape))
-                if (interactive) Icon(Icons.Outlined.KeyboardArrowDown, null,
-                    Modifier.padding(start = 1.dp, bottom = 1.dp).size(13.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f))
-            }
-        }
-        if (hosted) {
-            val density = LocalDensity.current
-            Popup(
-                popupPositionProvider = remember(density) { HumMenuPositionProvider(8.dp, density) },
-                onDismissRequest = { open = false },
-                properties = PopupProperties(focusable = true),
-            ) {
-                HumSourceMenu(engine, spotifyConnected, onEngine, onConnectSpotify,
-                    Modifier.graphicsLayer {
-                        alpha = progress.value
-                        scaleX = .94f + .06f * progress.value
-                        scaleY = .94f + .06f * progress.value
-                        transformOrigin = TransformOrigin(0f, 0f)
-                    }) { open = false }
-            }
-        }
-    }
-}
-
-/** Keeps the source menu under the logo, flipping above it only when the window is too short. */
-private class HumMenuPositionProvider(private val gap: Dp, private val density: Density) : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
-        layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-        val inset = with(density) { 8.dp.roundToPx() }
-        val gapPx = with(density) { gap.roundToPx() }
-        val maxX = (windowSize.width - popupContentSize.width - inset).coerceAtLeast(inset)
-        val x = (anchorBounds.left - with(density) { 8.dp.roundToPx() }).coerceIn(inset, maxX)
-        val below = anchorBounds.bottom + gapPx
-        val y = if (below + popupContentSize.height <= windowSize.height - inset) below
-            else (anchorBounds.top - gapPx - popupContentSize.height).coerceAtLeast(inset)
-        return IntOffset(x, y)
-    }
-}
-
-/** The source list itself: a compact card that names the active source and switches in one tap. */
-@Composable
-private fun HumSourceMenu(engine: RecommendationEngine, spotifyConnected: Boolean,
-    onEngine: (RecommendationEngine) -> Unit, onConnectSpotify: () -> Unit,
-    modifier: Modifier = Modifier, onClose: () -> Unit) {
-    val look = LocalLook.current
-    val accent = LocalAccent.current.accent
-    val shape = look.card
-    Surface(modifier = modifier.widthIn(min = 236.dp, max = 300.dp), shape = shape,
-        color = MaterialTheme.colorScheme.surface, shadowElevation = 18.dp,
-        border = BorderStroke(.5.dp, MaterialTheme.colorScheme.outline)) {
-        Column(Modifier.padding(vertical = 6.dp)) {
-            Text("RECOMMENDATION SOURCE", fontSize = 10.sp, fontWeight = FontWeight.Medium,
-                letterSpacing = .1.em, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp))
-            RecommendationEngine.entries.forEach { option ->
-                val selected = option == engine
-                val available = option != RecommendationEngine.SPOTIFY || spotifyConnected
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                    .padding(horizontal = 6.dp)
-                    .clip(look.control)
-                    .selectable(selected = selected, role = Role.RadioButton, onClick = {
-                        onClose()
-                        if (available) onEngine(option) else onConnectSpotify()
-                    })
-                    .padding(start = 10.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(
-                        if (selected) accent else MaterialTheme.colorScheme.outline))
-                    Spacer(Modifier.width(12.dp))
-                    Text(option.label, Modifier.weight(1f), fontSize = 15.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    when {
-                        !available -> Text("Sign in", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = accent)
-                        selected -> Icon(Icons.Outlined.Check, "Selected", Modifier.size(18.dp), tint = accent)
-                    }
-                }
             }
         }
     }
@@ -1007,10 +706,15 @@ private fun HumSourceMenu(engine: RecommendationEngine, spotifyConnected: Boolea
 private fun AnimatedContentTransitionScope<String>.screenTransition(from: String, to: String): ContentTransform {
     val tabs = rootPages
     return when {
+        // The player grows out of the mini player at the bottom: a tall lift with a slight scale-up.
+        to == "now" -> (slideInVertically(tween(300, easing = EmphasizedDecelerate)) { it / 2 } + scaleIn(tween(300, easing = EmphasizedDecelerate), initialScale = .92f) + fadeIn(tween(220, easing = EmphasizedDecelerate)) togetherWith
+            fadeOut(tween(160))).using(null)
+        from == "now" -> (fadeIn(tween(ExitMs, easing = EmphasizedDecelerate)) togetherWith
+            slideOutVertically(tween(240, easing = EmphasizedAccelerate)) { it / 2 } + scaleOut(tween(240), targetScale = .94f) + fadeOut(tween(ExitMs))).apply { targetContentZIndex = -1f }.using(null)
         from in tabs && to in tabs -> {
             val dir = if (tabs.indexOf(to) > tabs.indexOf(from)) 1 else -1
-            (slideInHorizontally(tween(EnterMs, easing = EmphasizedDecelerate)) { w -> dir * w / 12 } + fadeIn(tween(SoftMs, 40)) togetherWith
-                slideOutHorizontally(tween(QuickMs, easing = EmphasizedAccelerate)) { w -> -dir * w / 16 } + fadeOut(tween(TickMs))).using(null)
+            (slideInHorizontally(tween(EnterMs, easing = EmphasizedDecelerate)) { w -> dir * w / 12 } + fadeIn(tween(200, 40)) togetherWith
+                slideOutHorizontally(tween(QuickMs, easing = EmphasizedAccelerate)) { w -> -dir * w / 16 } + fadeOut(tween(100))).using(null)
         }
         else -> {
             val forward = to in listOf("settings", "collection", "search")
@@ -1019,7 +723,7 @@ private fun AnimatedContentTransitionScope<String>.screenTransition(from: String
             (fadeIn(tween(EnterMs, delayMillis = 40, easing = EmphasizedDecelerate)) +
                 slideInVertically(PageSpring) { h -> if (forward) h / 16 else -h / 32 } +
                 scaleIn(tween(EnterMs, easing = EmphasizedDecelerate), initialScale = if (forward) .985f else 1.01f) togetherWith
-                fadeOut(tween(TwitchMs, easing = EmphasizedAccelerate))).using(null)
+                fadeOut(tween(110, easing = FastOutLinearInEasing))).using(null)
         }
     }
 }
@@ -1032,7 +736,7 @@ private val navTabs = listOf(
 )
 
 /**
- * Hum's floating pill: icons in a rounded dark capsule, with the chosen tab's red capsule sliding
+ * Hum's floating pill: icons in a rounded dark capsule, with the chosen tab's pink capsule sliding
  * between them on a spring. Search is the fourth stop; it opens the field rather than a page.
  */
 @Composable
@@ -1040,7 +744,7 @@ private fun HumNavigation(page: String, reduced: Boolean, searching: Boolean, on
     val look = LocalLook.current
     val items = listOf(navTabs[0], navTabs[1], NavTab("search", "Search", Icons.Outlined.Search, Icons.Filled.Search), navTabs[2])
     val selectedIndex = if (searching) 2 else items.indexOfFirst { it.id == page }.coerceAtLeast(0)
-    val position by animateFloatAsState(selectedIndex.toFloat(), if (reduced) snap() else IndicatorSpring, label = "pill")
+    val position by animateFloatAsState(selectedIndex.toFloat(), if (reduced) snap() else spring(dampingRatio = .8f, stiffness = 520f), label = "pill")
     val accent = LocalAccent.current.accent
     val onAccent = LocalAccent.current.onAccent
     Box(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -1149,12 +853,12 @@ private fun ClassicNavigation(page: String, reduced: Boolean, onSelect: (String)
 }
 
 /**
- * Apple's tab bar: a floating, frosted capsule with the chosen tab marked by a tinted pill that
- * stretches across to the next tab, leading edge first. Icons and labels sit on one line per
- * tab; selection is also carried by the Tab role and its selected state for TalkBack.
+ * Soft's tab bar, as in 0.3.31: icons and labels on the light dock, with a soft pill behind the
+ * chosen icon that stretches across to the next tab, leading edge first. The tabs keep today's
+ * accessibility: a Tab role, the selected state, and the name read once.
  */
 @Composable
-private fun AppleNavigation(page: String, reduced: Boolean, onSelect: (String) -> Unit) {
+private fun SoftNavigation(page: String, reduced: Boolean, onSelect: (String) -> Unit) {
     val selectedIndex = navTabs.indexOfFirst { it.id == page }.coerceAtLeast(0)
     val scheme = MaterialTheme.colorScheme
     val lead = remember { Animatable(selectedIndex.toFloat()) }
@@ -1166,32 +870,30 @@ private fun AppleNavigation(page: String, reduced: Boolean, onSelect: (String) -
         delay(40)
         trail.animateTo(target, spring(dampingRatio = 1f, stiffness = 420f))
     }
-    val pill = scheme.primary.copy(alpha = .14f)
+    val pill = scheme.secondaryContainer
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(56.dp)
-            .clip(RoundedCornerShape(28.dp)).background(scheme.surface.copy(alpha = .94f))
-            .border(.5.dp, scheme.outline.copy(alpha = .7f), RoundedCornerShape(28.dp))
-            .drawBehind {
-                val slot = size.width / navTabs.size
-                val w = 52.dp.toPx(); val h = 36.dp.toPx(); val top = (size.height - h) / 2
-                val left = slot * (minOf(lead.value, trail.value) + .5f) - w / 2
-                val right = slot * (maxOf(lead.value, trail.value) + .5f) + w / 2
-                drawRoundRect(pill, Offset(left, top), Size(right - left, h), CornerRadius(h / 2))
-            },
+        Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp).drawBehind {
+            val slot = size.width / navTabs.size
+            val w = 56.dp.toPx(); val h = 30.dp.toPx(); val top = 7.dp.toPx()
+            val left = slot * (minOf(lead.value, trail.value) + .5f) - w / 2
+            val right = slot * (maxOf(lead.value, trail.value) + .5f) + w / 2
+            drawRoundRect(pill, Offset(left, top), Size(right - left, h), CornerRadius(h / 2))
+        },
     ) {
         navTabs.forEachIndexed { index, tab ->
             val selected = index == selectedIndex
-            val color by animateColorAsState(if (selected) scheme.primary else scheme.onSurfaceVariant, tween(if (reduced) 0 else QuickMs), label = "tab colour")
+            val color by animateColorAsState(if (selected) scheme.onSurface else scheme.onSurfaceVariant, tween(if (reduced) 0 else QuickMs), label = "tab colour")
             Column(
                 Modifier.weight(1f).fillMaxHeight()
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(tab.id) }
                     .semantics { contentDescription = tab.label; role = Role.Tab; this.selected = selected },
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
             ) {
-                Icon(if (selected) tab.selectedIcon else tab.icon, null, tint = color, modifier = Modifier.size(22.dp))
-                Text(tab.label, fontSize = 10.sp, lineHeight = 13.sp, letterSpacing = .1.sp, color = color, maxLines = 1,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {})
+                Box(Modifier.padding(top = 7.dp).size(56.dp, 30.dp), contentAlignment = Alignment.Center) {
+                    Icon(if (selected) tab.selectedIcon else tab.icon, null, tint = color, modifier = Modifier.size(22.dp))
+                }
+                Text(tab.label, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = .3.sp, color = color, maxLines = 1,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 3.dp).clearAndSetSemantics {})
             }
         }
     }
@@ -1214,24 +916,7 @@ internal class MeteringClaims {
 private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Track, List<Track>) -> Unit, onToggle: () -> Unit,
     onEntry: (FeedEntry) -> Unit, onRefresh: () -> Unit, onMore: () -> Unit, onConnect: () -> Unit,
     onOpenPlayer: () -> Unit = {}, audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>? = null, metering: MeteringClaims? = null, listState: LazyListState = rememberLazyListState(), active: Boolean = true,
-    recommendations: HomeRecommendationGroups = homeRecommendationGroups(state),
-    onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics? = { null },
-    onTranslateLyrics: suspend (String, String) -> labs.rtensor.music.data.TranslatedLyrics? = { _, _ -> null },
-    onSyncedLyrics: suspend (Track) -> List<labs.rtensor.music.data.LyricLine> = { emptyList() }) {
-    // The YouTube videos source's non-Music chips get a YouTube-style video feed; the Music chip
-    // keeps the YouTube Music shelves below, like the YouTube Music source.
-    if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO &&
-        state.homeFilter?.equals("music", ignoreCase = true) != true) {
-        YouTubeVideoFeed(state, onPlay, onRefresh, onMore, onConnect, listState, active)
-        return
-    }
-    // YouTube videos Music tab: From YouTube first, then Play it again, New to your ears,
-    // Your mixes, and Recently played at the bottom — shelf layout like Explore's music tab.
-    if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO &&
-        state.homeFilter?.equals("music", ignoreCase = true) == true) {
-        YouTubeMusicHome(state, recommendations, onPlay, onEntry, onRefresh, onMore, onConnect, listState, active)
-        return
-    }
+    recommendations: HomeRecommendationGroups = homeRecommendationGroups(state)) {
     val recent = state.history.firstOrNull()
     val recentIsCurrent = recent != null && recent.libraryKey() == state.current?.libraryKey()
     val recentLoading = recentIsCurrent && (state.resolving || state.buffering)
@@ -1264,22 +949,17 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
         }
         item(key = "title") {
             Column(Modifier.padding(bottom = 4.dp)) {
-                // No page headline: the tabs and the feed carry the screen.
-                Spacer(Modifier.height(6.dp))
-                ProviderFilters(state)
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(8.dp))
                 LoadingLine(state.feedBusy && !state.feedAppending, state.reducedMotion)
             }
         }
-        if ((state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE || state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) && state.account.accounts.isEmpty() && !state.account.connected && !state.account.connecting) item(key = "sync") {
-            SyncBanner(onConnect, motionModifier().padding(top = 16.dp))
+        val google = state.googleProfile
+        if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE && google != null && !state.account.connected && !state.account.connecting) item(key = "sync") {
+            SyncBanner(google.email, onConnect, motionModifier().padding(top = 16.dp))
         }
-        if ((state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE || state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) && state.account.connected && !state.feedPersonalized && hasFeed) item(key = "generic-feed") {
-            NoticeBanner("Your YouTube feed isn’t coming through",
+        if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE && state.account.connected && !state.feedPersonalized && hasFeed) item(key = "generic-feed") {
+            NoticeBanner("Your YouTube Music feed isn’t coming through",
                 "YouTube answered as signed out, so this is the general feed. Reconnecting your account usually fixes it.", "Reconnect", onConnect, motionModifier().padding(top = 16.dp))
-        }
-        if (state.homeHistoryPaused && state.account.connected) item(key = "history-paused") {
-            WatchHistoryPausedBanner(motionModifier().padding(top = 16.dp))
         }
         if (state.feedError != null && (state.feed.isEmpty() || !state.feedHasMore)) item(key = "feed-error") {
             Row(motionModifier().fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1287,7 +967,9 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
                 TextButton(onClick = onRefresh, shape = ButtonShape) { Text(look.label("Retry"), style = LabelText) }
             }
         }
-        if (showHero && !(look.hum && recent == null)) item(key = "hero") {
+        if (showHero && look.soft) item(key = "hero") {
+            SoftHero(state, recent, recentIsCurrent, recentLoading, recentPlaying, onSearch, onToggle, onPlay, onOpenPlayer)
+        } else if (showHero && !(look.hum && recent == null)) item(key = "hero") {
             Column(Modifier.fillMaxWidth().signalRule(bottom = true, thickness = 1.dp).padding(vertical = 20.dp)) {
                 if (recent == null) {
                     Text(look.label("Start with a song"), style = LabelText)
@@ -1333,300 +1015,59 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
         }
         // Home shelves (ui/HomeShelves.kt): "Next up for you", "Play it again" and "Your mixes".
         homeShelves(state, recommendations.fromListening, topArtists, onPlay)
-        if (unheard.isNotEmpty()) item(key = "unheard") {
+        if (unheard.isNotEmpty() && look.soft) item(key = "unheard") {
+            // Soft has no section like this in 0.3.31; it is set in Soft's type as a plain list,
+            // so songs added by "More from your feed" still arrive below.
             Column(motionModifier().padding(top = 20.dp).fillMaxWidth()) {
                 SectionTitle(if (state.trackHistory) "New to your ears" else "Discover more")
                 Text(if (state.trackHistory) "Songs outside your recorded listening history."
-                    else "Individual recommendations.",
+                    else "Individual recommendations from ${state.recommendationEngine.label}.",
                     fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
                 unheard.forEach { track -> TrackRow(track, false, false, { onPlay(track, listOf(track)) }, null) }
             }
-        }
-        // Add genuine provider shelves without repeating the individual songs already on Home.
-        val shown = (recommendations.fromListening + recommendations.newToYou + state.history).map { it.libraryKey() }.toSet()
-        val providerSections = (state.feed + state.feedContinuations).map { section -> section.copy(items = section.items.filter { entry ->
-            if (entry.videoId.isNotBlank() || entry.kind == "spotify_track") entry.asTrack().libraryKey() !in shown else true
-        }) }.filter { it.items.isNotEmpty() }
-        providerShelves(providerSections, onEntry, 24.dp)
-        item(key = "feed-tail") { FeedContinuation(state, active, onMore) }
-
-    }
-    }
-}
-
-/**
- * YouTube videos Music tab: shelf layout like Explore's music tab.
- * Order: From YouTube first, then Play it again, New to your ears,
- * Your mixes, and Recently played at the bottom.
- */
-@Composable
-private fun YouTubeMusicHome(
-    state: MusicState, recommendations: HomeRecommendationGroups,
-    onPlay: (Track, List<Track>) -> Unit, onEntry: (FeedEntry) -> Unit,
-    onRefresh: () -> Unit, onMore: () -> Unit, onConnect: () -> Unit,
-    listState: LazyListState, active: Boolean
-) {
-    val scheme = MaterialTheme.colorScheme
-    val look = LocalLook.current
-    val accent = LocalAccent.current
-    val recent = state.history.firstOrNull()
-    val unheard = recommendations.newToYou
-    val hasFeed = state.forYou.isNotEmpty() || feedSongs(state.feed).isNotEmpty()
-    val now = remember(state.playEvents, state.history) { System.currentTimeMillis() }
-    val lastPlayedAt = remember(state.playEvents) {
-        state.playEvents.groupBy { it.track.libraryKey() }.mapValues { (_, events) -> events.maxOf { it.startedAt } }
-    }
-    PullToRefresh(state.feedBusy && !state.feedAppending, onRefresh) {
-        LazyColumn(Modifier.fillMaxSize(), state = listState,
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp)) {
-            // Banners
-            if ((state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE || state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) && state.account.accounts.isEmpty() && !state.account.connected && !state.account.connecting) {
-                item(key = "sync") {
-                    SyncBanner(onConnect, motionModifier().padding(top = 16.dp))
-                }
-            }
-            if ((state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE || state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) && state.account.connected && !state.feedPersonalized && hasFeed) {
-                item(key = "generic-feed") {
-                    NoticeBanner("Your YouTube feed isn’t coming through",
-                        "YouTube answered as signed out, so this is the general feed. Reconnecting your account usually fixes it.", "Reconnect", onConnect, motionModifier().padding(top = 16.dp))
-                }
-            }
-            if (state.homeHistoryPaused && state.account.connected) item(key = "history-paused") {
-                WatchHistoryPausedBanner(motionModifier().padding(top = 16.dp))
-            }
-            if (state.feedError != null && (state.feed.isEmpty() || !state.feedHasMore)) {
-                item(key = "feed-error") {
-                    Row(motionModifier().fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(state.feedError, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        TextButton(onClick = onRefresh, shape = ButtonShape) { Text(look.label("Retry"), style = LabelText) }
-                    }
-                }
-            }
-            // Title + chips row
-            item(key = "title") {
-                Column(Modifier.padding(bottom = 4.dp)) {
-                    // No page headline: the chips and From YouTube carry the screen.
-                    Spacer(Modifier.height(6.dp))
-                    ProviderFilters(state)
-                    LoadingLine(state.feedBusy && !state.feedAppending, state.reducedMotion)
-                }
-            }
-            // 1. From YouTube — provider shelves in YouTube's own order. Keep them intact: Quick picks
-            // is built from the same songs as local history, so hiding provider items that appear in
-            // "Play it again" would erase YouTube's first shelf entirely.
-            val providerSections = state.feed + state.feedContinuations
-            if (providerSections.isNotEmpty()) {
-                providerShelves(providerSections, onEntry, HomeGap)
-            }
-            // 2. Play it again — songs from listening history as tiles
-            val again = playItAgain(state, if (look.soft) 12 else 5)
-            if (again.isNotEmpty()) {
-                item(key = "play-it-again") {
-                    Column(HumSectionStart.fillMaxWidth()) {
-                        SectionTitle("Play it again")
-                        Text("From your listening history", fontSize = 12.sp, lineHeight = 16.sp,
-                            color = scheme.onSurfaceVariant, modifier = HomeCaptionModifier)
-                        val rows = if (again.size >= 4) 2 else 1
-                        LazyHorizontalGrid(
-                            GridCells.Fixed(rows),
-                            Modifier.fillMaxWidth().height(
-                                (112.dp + 74.dp) * rows + 16.dp * (rows - 1)
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            itemsIndexed(again, key = { _, t -> "again:${t.libraryKey()}" }, contentType = { _, _ -> "again" }) { _, track ->
-                                Column(Modifier.width(112.dp).clip(look.card)
-                                    .songClickable(track) { onPlay(track, listOf(track)) }) {
-                                    Artwork(track, Modifier.size(112.dp).clip(look.card), size = 112.dp)
-                                    Text(track.title, Modifier.padding(top = 6.dp), fontSize = 13.sp,
-                                        lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                        color = scheme.onBackground)
-                                    Text(track.artist, Modifier.padding(top = 3.dp), fontSize = 12.sp,
-                                        lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                        color = scheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            // 3. New to your ears
-            if (unheard.isNotEmpty()) {
-                item(key = "new-to-your-ears") {
-                    Column(HumSectionStart.fillMaxWidth()) {
-                        SectionTitle(if (state.trackHistory) "New to your ears" else "Discover more")
+        } else if (unheard.isNotEmpty()) item(key = "unheard") {
+            if (look.classic) {
+                val accent = LocalAccent.current
+                val on = accent.onAccent
+                val scheme = MaterialTheme.colorScheme.copy(onSurface = on, onSurfaceVariant = on.copy(alpha = .8f),
+                    onBackground = on, primary = on, outline = on.copy(alpha = .25f))
+                MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+                    Column(motionModifier().padding(vertical = 20.dp).fillMaxWidth().background(accent.accent).padding(16.dp)) {
+                        Text(look.label(if (state.trackHistory) "New here" else "Keep exploring"), style = LabelText, color = on)
+                        Text(if (state.trackHistory) "New to your ears" else "Discover more", style = DisplayStyle,
+                            fontSize = 32.sp, lineHeight = 36.sp, color = on, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
                         Text(if (state.trackHistory) "Songs outside your recorded listening history."
-                            else "Individual recommendations.",
-                            fontSize = 12.sp, lineHeight = 16.sp, color = scheme.onSurfaceVariant,
-                            modifier = HomeCaptionModifier)
+                            else "Individual recommendations from ${state.recommendationEngine.label}.",
+                            fontSize = 13.sp, lineHeight = 19.sp, color = on, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
                         unheard.forEach { track ->
                             TrackRow(track, false, false, { onPlay(track, listOf(track)) }, null)
                         }
                     }
                 }
-            }
-            // 4. Your mixes — big cards that play a whole mix
-            val mixes = homeMixes(state)
-            if (mixes.isNotEmpty()) {
-                item(key = "your-mixes") {
-                    Column(HumSectionStart.fillMaxWidth()) {
-                        SectionTitle("Your mixes")
-                        Text("Each plays as one queue", fontSize = 12.sp, lineHeight = 16.sp,
-                            color = scheme.onSurfaceVariant, modifier = HomeCaptionModifier)
-                        LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            itemsIndexed(mixes, key = { _, m -> m.key }) { _, mix ->
-                                val covers = mix.tracks.distinctBy { it.artwork }.take(4)
-                                Box(Modifier.width(248.dp).height(200.dp).clip(look.card)
-                                    .background(if (look.soft) look.surface else look.panel)
-                                    .clickable(onClickLabel = "Play mix", role = Role.Button,
-                                        onClick = { onPlay(mix.tracks.first(), mix.tracks) })) {
-                                    if (covers.size >= 4) {
-                                        Column(Modifier.fillMaxSize()) {
-                                            for (r in 0..1) Row(Modifier.weight(1f)) {
-                                                for (c in 0..1) Artwork(covers[r * 2 + c], Modifier.weight(1f).fillMaxSize(), size = 124.dp)
-                                            }
-                                        }
-                                    } else {
-                                        Artwork(mix.tracks.first(), Modifier.fillMaxSize(), size = 248.dp)
-                                    }
-                                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                                        0f to Color.Transparent, .35f to Color.Transparent,
-                                        1f to Color.Black.copy(alpha = .86f))))
-                                    Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.Bottom) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(if (look.room) mix.title.uppercase(Locale.getDefault()) else mix.title,
-                                                style = TextStyle(fontFamily = Display, fontWeight = FontWeight.ExtraBold,
-                                                    fontSize = 26.sp, lineHeight = 27.sp, letterSpacing = .01.em),
-                                                color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                            Text(mix.detail, fontFamily = ArchivoFont, fontSize = 12.sp,
-                                                lineHeight = 16.sp, color = Color.White.copy(alpha = .82f),
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-                                        }
-                                        Spacer(Modifier.width(10.dp))
-                                        Box(Modifier.size(48.dp).background(accent.accent, CircleShape),
-                                            contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Outlined.PlayArrow, null, tint = accent.onAccent, modifier = Modifier.size(26.dp))
-                                        }
-                                    }
-                                }
+            } else {
+                // The Listening room shows these songs as a two-column grid of cards.
+                Column(motionModifier().padding(vertical = 20.dp).fillMaxWidth()) {
+                    Text(if (state.trackHistory) "New here" else "Keep exploring", style = LabelText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    PosterText(if (state.trackHistory) "New to your ears" else "Discover more", SectionStyle.copy(fontSize = 30.sp, lineHeight = 30.sp),
+                        Modifier.padding(top = 4.dp), heading = true)
+                    Text(if (state.trackHistory) "Songs outside your recorded listening history."
+                        else "Individual recommendations from ${state.recommendationEngine.label}.",
+                        fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
+                    batches.rows(unheard.map { it.libraryKey() }).forEach { row ->
+                        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { index ->
+                                val track = unheard[index]
+                                RoomCard(track, Modifier.weight(1f)) { onPlay(track, listOf(track)) }
                             }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
             }
-            // 5. Recently played at last
-            if (recent != null) {
-                item(key = "recently-played") {
-                    Column(HumSectionStart.fillMaxWidth()) {
-                        SectionTitle("Recently played")
-                        state.history.drop(1).take(4).forEach { track ->
-                            val playing = track.libraryKey() == state.current?.libraryKey()
-                            LastPlayedRow(track, if (playing) "Now playing" else "", { onPlay(track, listOf(track)) })
-                        }
-                    }
-                }
-            }
-            item(key = "feed-tail") { FeedContinuation(state, active, onMore) }
         }
-    }
-}
+        // Full provider shelves and continuous discovery live in Explore → For you.
 
-/**
- * YouTube Videos home ("All", Gaming, Live and any other non-Music chip): one continuous column of
- * full-bleed 16:9 video cards — thumbnail with a duration badge, then channel avatar, title, channel
- * name and the overflow menu — exactly the shape of YouTube's phone feed. The provider's shelf
- * headers are deliberately dropped so several "From YouTube" rows never repeat; every video is
- * flattened into one stream and further pages append to the same list as you scroll.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun YouTubeVideoFeed(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onRefresh: () -> Unit, onMore: () -> Unit, onConnect: () -> Unit,
-    listState: LazyListState, active: Boolean) {
-    val scheme = MaterialTheme.colorScheme
-    val entries = remember(state.feed, state.feedContinuations) {
-        (state.feed + state.feedContinuations).flatMap { it.items }
-            .filter { it.videoId.isNotBlank() || it.kind == "spotify_track" }
-            .distinctBy { it.videoId.ifBlank { it.id } }
     }
-    val tracks = remember(entries) { entries.map { it.asTrack().copy(isMusic = false) } }
-    PrefetchArtwork(tracks.take(16).map(Track::artwork), 480.dp, diskOnly = true)
-    PullToRefresh(state.feedBusy && !state.feedAppending, onRefresh) {
-        LazyColumn(Modifier.fillMaxSize(), state = listState,
-            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 0.dp, bottom = 24.dp)) {
-            // YouTube pins the category chips under the top bar: they stay while videos scroll.
-            stickyHeader(key = "video-chips") {
-                Column(Modifier.fillMaxWidth().background(scheme.background)) {
-                    Spacer(Modifier.height(8.dp))
-                    ProviderFilters(state)
-                    LoadingLine(state.feedBusy && !state.feedAppending, state.reducedMotion)
-                    Spacer(Modifier.height(4.dp))
-                }
-            }
-            if (state.account.accounts.isEmpty() && !state.account.connected && !state.account.connecting) item(key = "sync") {
-                SyncBanner(onConnect, motionModifier().padding(horizontal = 4.dp, vertical = 12.dp))
-            }
-            if (state.account.connected && !state.feedPersonalized && tracks.isNotEmpty()) item(key = "generic-feed") {
-                NoticeBanner("Your YouTube feed isn’t coming through",
-                    "YouTube answered as signed out, so this is the general feed. Reconnecting your account usually fixes it.",
-                    "Reconnect", onConnect, motionModifier().padding(horizontal = 4.dp, vertical = 12.dp))
-            }
-            if (state.homeHistoryPaused && state.account.connected) item(key = "history-paused") {
-                WatchHistoryPausedBanner(Modifier.padding(horizontal = 4.dp, vertical = 12.dp))
-            }
-            if (state.feedError != null && (state.feed.isEmpty() || !state.feedHasMore)) item(key = "feed-error") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(state.feedError, fontSize = 13.sp, lineHeight = 19.sp, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onRefresh, shape = ButtonShape) { Text(LocalLook.current.label("Retry"), style = LabelText) }
-                }
-            }
-            itemsIndexed(entries, key = { i, entry -> "video:$i:${entry.videoId.ifBlank { entry.id }}" }, contentType = { _, _ -> "video-card" }) { _, entry ->
-                YouTubeVideoCard(entry, onPlay, Modifier.padding(horizontal = 4.dp))
-            }
-            if (tracks.isEmpty() && state.feedBusy) item(key = "video-loading") {
-                Box(Modifier.fillMaxWidth().height(180.dp), Alignment.Center) { HumSpinner(Modifier.size(24.dp)) }
-            }
-            if (tracks.isEmpty() && !state.feedBusy && state.feedError == null) item(key = "video-empty") {
-                EmptyState("No videos yet", "Pull down to load your YouTube feed.", Glyph.Compass)
-            }
-            item(key = "feed-tail") { FeedContinuation(state, active, onMore) }
-        }
-    }
-}
-
-/** One video in the YouTube feed: 16:9 thumbnail, duration pill, channel avatar, title and metadata. */
-@Composable
-private fun YouTubeVideoCard(entry: FeedEntry, onPlay: (Track, List<Track>) -> Unit, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val look = LocalLook.current
-    val track = remember(entry) { entry.asTrack().copy(isMusic = false) }
-    val avatar = remember(entry.channelArtwork, track) { if (entry.channelArtwork.isBlank()) track else track.copy(artwork = entry.channelArtwork) }
-    // Play the video on its own so autoplay seeds this video's own next recommendations, not the
-    // fixed order of the feed. Two different videos therefore continue differently.
-    val play = { onPlay(track, listOf(track)) }
-    // YouTube's metadata line under the title: "Channel · 1.2M views · 2 days ago".
-    val meta = remember(entry) { listOf(entry.artist.ifBlank { track.artist }, entry.views, entry.published).filter { it.isNotBlank() }.joinToString(" · ") }
-    Column(modifier.fillMaxWidth().padding(vertical = 8.dp).songClickable(track, onClick = play)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(look.art).background(scheme.surfaceVariant)) {
-            Artwork(track, Modifier.fillMaxSize(), size = 480.dp)
-            if (track.durationMs > 0) Box(
-                Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                    .background(Color.Black.copy(alpha = .8f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 5.dp, vertical = 2.dp)
-            ) {
-                Text(clock(track.durationMs), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1)
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.Top) {
-            Artwork(avatar, Modifier.size(36.dp).clip(CircleShape), size = 72.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f).padding(top = 1.dp)) {
-                Text(track.title, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                Text(meta, fontSize = 12.sp, lineHeight = 16.sp, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            SongMoreButton(track)
-        }
     }
 }
 
@@ -1648,55 +1089,52 @@ private class GridBatches {
 }
 
 /**
- * Apple's Home hero: a grouped card with the last played cover beside a bold title, artist and a
- * system-blue Play capsule, then "Recently played" as a row of cards. Behaviour is unchanged:
- * Play toggles the current song, starts only that song otherwise, and offers no tap while the
- * current song is still finding audio.
+ * Soft's Home hero, as in 0.3.31: a caption, a big DM Sans title and artist, a round raspberry
+ * action, and the cover on the right; then "Recently played" as a row of cards. It keeps today's
+ * behaviour: Play toggles the current song, starts only that song otherwise, and offers no tap
+ * while the current song is still finding audio.
  */
 @Composable
-private fun AppleHero(state: MusicState, recent: Track?, recentIsCurrent: Boolean, recentLoading: Boolean, recentPlaying: Boolean,
+private fun SoftHero(state: MusicState, recent: Track?, recentIsCurrent: Boolean, recentLoading: Boolean, recentPlaying: Boolean,
     onSearch: () -> Unit, onToggle: () -> Unit, onPlay: (Track, List<Track>) -> Unit, onOpenPlayer: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surface).border(.5.dp, scheme.outline.copy(alpha = .6f), RoundedCornerShape(20.dp)).padding(14.dp)) {
-            Row(Modifier.fillMaxWidth().then(if (recent != null) Modifier.songClickable(recent) {
-                if (recentIsCurrent) onOpenPlayer() else onPlay(recent, listOf(recent))
-            } else Modifier), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Artwork(recent, Modifier.weight(.44f).aspectRatio(1f).clip(RoundedCornerShape(14.dp)), size = 200.dp)
-                Column(Modifier.weight(.56f)) {
-                    Text(if (recent == null) "Start with a song" else "Last played", fontSize = 12.sp, lineHeight = 15.sp,
-                        fontWeight = FontWeight.SemiBold, letterSpacing = .4.sp, color = scheme.onSurfaceVariant)
-                    Spacer(Modifier.height(8.dp))
-                    val big = TextStyle(fontFamily = AppleFont, fontWeight = FontWeight.Bold, fontSize = 23.sp, lineHeight = 27.sp, letterSpacing = (-.6).sp)
-                    if (recent == null) Text("Find your\nnext repeat", style = big, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    else ScrollingMetadata(recent.title, big)
-                    Spacer(Modifier.height(6.dp))
-                    if (recent == null) Text("A song, an artist, a familiar feeling.", fontSize = 13.sp, lineHeight = 18.sp,
-                        color = scheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    else ScrollingMetadata(recent.artist, TextStyle(fontSize = 14.sp, lineHeight = 19.sp, color = scheme.onSurfaceVariant))
-                    Spacer(Modifier.height(14.dp))
-                    val disabled = recentIsCurrent && state.resolving
-                    Row(Modifier.clip(CircleShape).pressable(enabled = !disabled) {
-                        if (recent == null) onSearch() else if (recentIsCurrent) onToggle() else onPlay(recent, listOf(recent))
-                    }.background(if (disabled) scheme.primary.copy(alpha = .5f) else scheme.primary).padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+        Row(Modifier.fillMaxWidth().then(if (recent != null) Modifier.songClickable(recent) {
+            if (recentIsCurrent) onOpenPlayer() else onPlay(recent, listOf(recent))
+        } else Modifier), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(.46f)) {
+                Caption(if (recent == null) "START WITH A SONG" else "LAST PLAYED")
+                Spacer(Modifier.height(10.dp))
+                val big = TextStyle(fontFamily = SoftFont, fontWeight = FontWeight.Medium, fontSize = 27.sp, lineHeight = 31.sp, letterSpacing = (-1).sp)
+                if (recent == null) Text("Find your\nnext repeat.", style = big, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                else ScrollingMetadata(recent.title, big)
+                Spacer(Modifier.height(10.dp))
+                if (recent == null) Text("A song, an artist,\na familiar feeling.", fontSize = 12.sp, lineHeight = 19.sp,
+                    color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                else ScrollingMetadata(recent.artist, TextStyle(fontSize = 12.sp, lineHeight = 19.sp, color = scheme.onSurfaceVariant))
+                Spacer(Modifier.height(18.dp))
+                Row(Modifier.clip(RoundedCornerShape(24.dp)).pressable(enabled = !(recentIsCurrent && state.resolving)) {
+                    if (recent == null) onSearch() else if (recentIsCurrent) onToggle() else onPlay(recent, listOf(recent))
+                }.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(46.dp).background(scheme.primary, CircleShape), contentAlignment = Alignment.Center) {
                         if (recentLoading) HumSpinner(Modifier.size(22.dp), color = scheme.onPrimary)
                         else Icon(if (recent == null) Icons.Outlined.Search else if (recentPlaying) Glyph.Pause else Icons.Outlined.PlayArrow,
-                            null, tint = scheme.onPrimary, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text(if (recent == null) "Find music" else if (recentLoading) "Loading" else if (recentPlaying) "Pause" else "Play",
-                            fontSize = 14.sp, color = scheme.onPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            null, tint = scheme.onPrimary, modifier = Modifier.size(24.dp))
                     }
+                    Spacer(Modifier.width(10.dp))
+                    Text(if (recent == null) "Find music" else if (recentLoading) "Loading" else if (recentPlaying) "Pause" else "Play",
+                        fontSize = 14.sp, color = scheme.primary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            Artwork(recent, Modifier.weight(.54f).aspectRatio(.9f).clip(RoundedCornerShape(14.dp)), size = 220.dp)
         }
         if (state.history.isNotEmpty()) {
             Spacer(Modifier.height(20.dp))
             SectionTitle("Recently played")
-            Spacer(Modifier.height(14.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Spacer(Modifier.height(16.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 itemsIndexed(state.history.take(12), key = { i, t -> "$i:${t.libraryKey()}" }) { _, track ->
-                    MediaCard(track.title, track.artist, track, 138.dp) { onPlay(track, listOf(track)) }
+                    MediaCard(track.title, track.artist, track, 142.dp) { onPlay(track, listOf(track)) }
                 }
             }
         }
@@ -1733,11 +1171,11 @@ internal fun whenLabel(at: Long, now: Long, classic: Boolean = true): String {
 @Composable
 private fun LastPlayedRow(track: Track, time: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().signalRule(thickness = 1.dp, color = MaterialTheme.colorScheme.outline).songClickable(track, onClick = onClick)
-        .heightIn(min = 64.dp).padding(vertical = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+        .heightIn(min = 64.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Artwork(track, Modifier.size(52.dp).clip(LocalLook.current.art), size = 52.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(track.title, style = DisplayStyle, fontSize = 18.sp, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(track.title, style = DisplayStyle, fontSize = 18.sp, lineHeight = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(track.artist, fontSize = 14.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (time.isNotEmpty()) {
@@ -1863,26 +1301,26 @@ private fun PullIndicator(fraction: Float, refreshing: Boolean, hidden: Boolean,
 }
 
 @Composable
-private fun SyncBanner(onConnect: () -> Unit, modifier: Modifier = Modifier) =
-    NoticeBanner("Connect YouTube Music", "Sign in to bring your YouTube feed, mixes and playlists here.", "Connect", onConnect, modifier)
-
-@Composable
-private fun WatchHistoryPausedBanner(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    NoticeBanner("This account’s YouTube history is paused",
-        "YouTube has no personalized Home, Quick picks or tabs to give this account until watch history is turned on. Open YouTube to enable it, then pull down here.",
-        "Open YouTube",
-        {
-            runCatching {
-                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                    android.net.Uri.parse("https://www.youtube.com/feed/history")))
-            }
-        }, modifier)
-}
+private fun SyncBanner(email: String, onConnect: () -> Unit, modifier: Modifier = Modifier) =
+    NoticeBanner("Finish syncing YouTube Music", "$email is chosen. Connect it to YouTube Music to bring your feed here.", "Connect", onConnect, modifier)
 
 @Composable
 private fun NoticeBanner(title: String, detail: String, action: String, onAction: () -> Unit, modifier: Modifier = Modifier) {
     val accent = LocalAccent.current
+    if (LocalLook.current.soft) {
+        // Soft, as in 0.3.31: a pink container, muted detail and a filled raspberry button.
+        Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxWidth()) {
+            Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(detail, fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Button(onClick = onAction, shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 16.dp)) { Text(action, fontSize = 13.sp) }
+            }
+        }
+        return
+    }
     Surface(color = accent.accent, shape = LocalLook.current.card, modifier = modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1933,7 +1371,17 @@ private fun LazyListScope.feedSections(sections: List<FeedSection>, onEntry: (Fe
 
 @Composable
 private fun MediaCard(title: String, subtitle: String, art: Track, size: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = LocalLook.current.art
+    val soft = LocalLook.current.soft
+    val shape = if (soft) RoundedCornerShape(12.dp) else LocalLook.current.art
+    if (soft) {
+        // Soft's card, as in 0.3.31: 12dp corners and smaller DM Sans metadata.
+        Column(modifier.width(size).clip(shape).then(if (art.url.isNotBlank()) Modifier.songClickable(art, onClick = onClick) else Modifier.pressable(onClick = onClick))) {
+            Artwork(art, Modifier.size(size).clip(shape), size = size)
+            ScrollingMetadata(title, TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium), Modifier.padding(top = 10.dp))
+            ScrollingMetadata(subtitle, TextStyle(fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant), Modifier.padding(top = 3.dp, bottom = 4.dp))
+        }
+        return
+    }
     Column(modifier.width(size).clip(shape).then(if (art.url.isNotBlank()) Modifier.songClickable(art, onClick = onClick) else Modifier.pressable(onClick = onClick))) {
         Artwork(art, Modifier.size(size).clip(shape), size = size)
         ScrollingMetadata(title, TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold), Modifier.padding(top = 8.dp))
@@ -1967,13 +1415,18 @@ private fun ExploreScreen(state: MusicState, content: ExploreShelves, tab: Strin
     val position = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0)
     val pages = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 10.dp)) {
-            // No headline: the tabs carry the page.
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)) {
+            PageTitle("Explore")
+            if (!LocalLook.current.hum) Text("Discoveries from ${state.recommendationEngine.label}.", fontSize = 12.sp, lineHeight = 19.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 16.dp))
+            else Spacer(Modifier.height(16.dp))
             SegmentedTabs(tabs.map { it.second }, position.toFloat()) { onTab(tabs[it].first) }
         }
         // Clip the shelves to their own area: scrolled up, they were drawn over the title and the tabs.
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-            pages.SaveableStateProvider(tab) {
+            // key(tab) builds each tab's list from scratch: reusing one LazyColumn for two tabs left the
+            // previous tab's rows drawn while the new tab's rows were in the semantics tree.
+            pages.SaveableStateProvider(tab) { key(tab) {
                 if (tab == "for-you") personal()
                 else {
                     val sections = content.discover
@@ -1983,27 +1436,31 @@ private fun ExploreScreen(state: MusicState, content: ExploreShelves, tab: Strin
                         feedError = state.exploreError ?: state.feedError.takeIf { sections.isEmpty() },
                         feedHasMore = false, feedEnded = false, homeFilters = emptyList(), homeFilter = null), onEntry,
                         { onRefreshExplore(); if (sourceEmpty) onRefreshFeed() }, {},
-                        listState = discoverScroll, active = active)
+                        listState = discoverScroll,
+                        active = active, showTitle = false)
                 }
-            }
+            } }
         }
     }
 }
 
-/**
- * The chips and the shelves, without a page headline: Home, the videos source, Explore and the expanded feed all share this.
- */
 @Composable
-private fun ProviderHome(state: MusicState, onEntry: (FeedEntry) -> Unit, onRefresh: () -> Unit, onMore: () -> Unit, listState: LazyListState = rememberLazyListState(), active: Boolean = true, expanded: Boolean = false) {
+private fun ProviderHome(state: MusicState, onEntry: (FeedEntry) -> Unit, onRefresh: () -> Unit, onMore: () -> Unit, title: String = "For your ears", listState: LazyListState = rememberLazyListState(), active: Boolean = true, showTitle: Boolean = true, expanded: Boolean = false) {
     PrefetchArtwork(state.feed.flatMap { it.items.take(4).map(FeedEntry::artwork) }.take(12), 140.dp, diskOnly = true)
     PullToRefresh(state.feedBusy && !state.feedAppending, onRefresh) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        if (state.homeFilters.isNotEmpty() || state.feedBusy && !state.feedAppending) item(key = "chips") {
+        if (showTitle || state.homeFilters.isNotEmpty() || state.feedBusy && !state.feedAppending) item(key = "title") {
             Column {
+                if (showTitle) {
+                    PageTitle(title)
+                    Spacer(Modifier.height(16.dp))
+                }
                 ProviderFilters(state)
                 LoadingLine(state.feedBusy && !state.feedAppending, state.reducedMotion)
             }
         }
+        // First launch has nothing cached: hold the feed's place with song-shaped rows rather than an empty page.
+        if (state.feed.isEmpty() && state.feedBusy && !state.feedAppending && state.feedError == null) item(key = "skeleton") { ShelfLoading() }
         if (expanded) expandedShelf(state.feed, onEntry) else feedSections(state.feed, onEntry)
         if (state.feedError != null && (state.feed.isEmpty() || !state.feedHasMore)) item(key = "error") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -2011,7 +1468,7 @@ private fun ProviderHome(state: MusicState, onEntry: (FeedEntry) -> Unit, onRefr
                 TextButton(onClick = if (state.feedHasMore && state.feed.isNotEmpty()) onMore else onRefresh, enabled = !state.feedBusy, shape = ButtonShape) { Text(LocalLook.current.label("Retry"), style = LabelText) }
             }
         }
-        if (state.feed.isEmpty() && !state.feedBusy && state.feedError == null) item(key = "empty") { EmptyState("More music awaits", "Pull down to load discoveries.", Glyph.Compass) }
+        if (state.feed.isEmpty() && !state.feedBusy && state.feedError == null) item(key = "empty") { EmptyState("More music awaits", "Pull down to load discoveries from ${state.recommendationEngine.label}.", Glyph.Compass) }
         item(key = "feed-tail") { FeedContinuation(state, active, onMore) }
     }
     }
@@ -2068,30 +1525,15 @@ private fun SearchBar(state: MusicState, onQuery: (String) -> Unit, onSearch: ()
 }
 
 @Composable
-private fun SearchResults(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onSave: (Track) -> Unit, onRetry: () -> Unit) {
+private fun SearchResults(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onSave: (Track) -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp)) {
         when {
             state.searching -> {
                 LoadingLine(true, state.reducedMotion)
                 Text("Looking on YouTube…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
             }
-            state.error != null -> {
-                Text("YouTube couldn’t complete that search", style = DisplayStyle, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(6.dp))
-                Text(state.error, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 8, overflow = TextOverflow.Ellipsis)
-                if (state.errorDiagnostic.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(state.errorDiagnostic, fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f), maxLines = 6, overflow = TextOverflow.Ellipsis)
-                }
-                Spacer(Modifier.height(16.dp))
-                Button(onClick = onRetry, shape = ButtonShape) { Text("Retry search", fontWeight = FontWeight.SemiBold) }
-            }
             state.results.isNotEmpty() -> {
-                val count = state.results.size
-                Caption(LocalLook.current.let {
-                    val word = if (count == 1) "result" else "results"
-                    if (it.room) "$count $word" else "$count ${word.uppercase(Locale.ROOT)}"
-                })
+                Caption(LocalLook.current.let { if (it.room) "${state.results.size} ${if (state.results.size == 1) "result" else "results"}" else "${state.results.size} RESULTS" })
                 Spacer(Modifier.height(10.dp))
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
                     itemsIndexed(state.results, key = { index, track -> "$index:${track.id}" }) { _, track ->
@@ -2107,8 +1549,7 @@ private fun SearchResults(state: MusicState, onPlay: (Track, List<Track>) -> Uni
 
 /** Saved and History side by side; swipe or tap the tabs, the highlight follows your finger. */
 @Composable
-private fun LibraryScreen(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onSave: (Track) -> Unit, onSearch: () -> Unit, onRemovePlay: (PlayEvent) -> Unit,
-    onSmartDownloads: (Boolean) -> Unit, onSmartDownloadsRange: (Int) -> Unit) {
+private fun LibraryScreen(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onSave: (Track) -> Unit, onSearch: () -> Unit, onRemovePlay: (PlayEvent) -> Unit) {
     val pager = rememberPagerState { 4 }
     val scope = rememberCoroutineScope()
     val reduced = state.reducedMotion
@@ -2116,11 +1557,12 @@ private fun LibraryScreen(state: MusicState, onPlay: (Track, List<Track>) -> Uni
     LaunchedEffect(pager.currentPage, state.account.connected, state.account.revision) { if (pager.currentPage == 2) playlistActions.loadPlaylists(null) }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 24.dp)) {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp)); PageTitle("Library")
+            Spacer(Modifier.height(18.dp))
             SegmentedTabs(listOf("Saved", "History", "Playlists", "Downloads"), pager.currentPage + pager.currentPageOffsetFraction) { index ->
                 scope.launch { if (reduced) pager.scrollToPage(index) else pager.animateScrollToPage(index, animationSpec = spring(dampingRatio = .9f, stiffness = 400f)) }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
         }
         HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 1, key = { it }) { index ->
             Box(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
@@ -2128,7 +1570,7 @@ private fun LibraryScreen(state: MusicState, onPlay: (Track, List<Track>) -> Uni
                     0 -> SavedList(state, onPlay, onSave, onSearch)
                     1 -> HistoryList(state, onPlay, onRemovePlay)
                     2 -> PlaylistLibrary(state, onPlay, pager.currentPage == 2)
-                    else -> DownloadsList(state, onPlay, onSmartDownloads, onSmartDownloadsRange)
+                    else -> DownloadsList(state, onPlay)
                 }
             }
         }
@@ -2162,87 +1604,37 @@ private fun SegmentedTabs(labels: List<String>, position: Float, onSelect: (Int)
     }
 }
 
-/** Songs saved on this device: they play without a connection. Manual and Smart downloads keep their own tab. */
+/** Songs saved on this device: they play without a connection. In-flight ones show their progress. */
 @Composable
-private fun DownloadsList(state: MusicState, onPlay: (Track, List<Track>) -> Unit,
-    onSmartDownloads: (Boolean) -> Unit, onSmartDownloadsRange: (Int) -> Unit) {
+private fun DownloadsList(state: MusicState, onPlay: (Track, List<Track>) -> Unit) {
     val actions = LocalSongActions.current
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    val tabPosition by animateFloatAsState(tab.toFloat(), spring(dampingRatio = .9f, stiffness = 400f), label = "downloads-tab")
-    val manual = remember(state.downloads) { state.downloads.filter { !it.smart } }
-    val smart = remember(state.downloads) { state.downloads.filter { it.smart } }
-    val active = if (tab == 0) manual else smart
-    val songs = remember(active) { active.map { it.track } }
+    val songs = remember(state.downloads) { state.downloads.map { it.track } }
+    if (songs.isEmpty() && state.downloading.isEmpty()) {
+        EmptyState("Nothing downloaded yet", "Open a song's options and choose Download to listen without a connection.", Icons.Outlined.KeyboardArrowDown)
+        return
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            val megabytes = active.sumOf { it.bytes } / 1_048_576
-            val label = if (tab == 0) { if (LocalLook.current.room) "${songs.size} saved" else "${songs.size} DOWNLOADED" }
-                else { if (LocalLook.current.room) "${songs.size} smart" else "${songs.size} SMART DOWNLOADED" }
-            Caption("$label · $megabytes MB")
+            val megabytes = state.downloads.sumOf { it.bytes } / 1_048_576
+            Caption(if (LocalLook.current.room) "${songs.size} saved · $megabytes MB" else "${songs.size} DOWNLOADED · $megabytes MB")
             if (songs.isNotEmpty()) Button(onClick = { onPlay(songs.first(), songs) }, shape = ButtonShape) {
                 Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(7.dp)); Text("Play all", fontSize = 12.sp)
             }
         }
-        Spacer(Modifier.height(12.dp))
-        SegmentedTabs(listOf("Manual", "Smart"), tabPosition) { tab = it }
-        Spacer(Modifier.height(14.dp))
         if (state.downloading.isNotEmpty()) {
             val waiting = state.downloading.values.count { it < 0f }
             val average = state.downloading.values.filter { it >= 0f }.let { if (it.isEmpty()) 0f else it.average().toFloat() }
             Text("Downloading ${state.downloading.size} ${if (state.downloading.size == 1) "song" else "songs"}${if (waiting > 0) " · $waiting waiting" else ""}",
-                Modifier.padding(top = 2.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            LinearProgressIndicator(progress = { average }, Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp))
+                Modifier.padding(top = 12.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LinearProgressIndicator(progress = { average }, Modifier.fillMaxWidth().padding(top = 6.dp))
         }
-        LazyColumn(Modifier.weight(1f)) {
-            if (tab == 1) item(key = "smart-settings") { SmartDownloadsSection(state, onSmartDownloads, onSmartDownloadsRange) }
-            if (songs.isEmpty()) item(key = "empty") {
-                EmptyState(if (tab == 0) "Nothing downloaded yet" else "Nothing smartly downloaded yet",
-                    if (tab == 0) "Open a song's options and choose Download to listen without a connection."
-                    else if (state.smartDownloads) "Smart Downloads fills this tab when there is room up to the songs you picked. Give it a minute."
-                        else "Turn on Smart Downloads to keep favourites and recommendations ready offline.",
-                    Icons.Outlined.KeyboardArrowDown)
-            }
+        Spacer(Modifier.height(10.dp))
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
             items(songs, key = { "dl:" + it.libraryKey() }) { track ->
-                TrackRow(track, state.saved.any { it.libraryKey() == track.libraryKey() },
-                    state.current?.libraryKey() == track.libraryKey(),
+                TrackRow(track, state.saved.any { it.libraryKey() == track.libraryKey() }, state.current?.libraryKey() == track.libraryKey(),
                     { onPlay(track, songs) }, null, motionModifier())
             }
-            if (songs.isNotEmpty()) item(key = "remove-all") {
-                TextButton(onClick = { songs.forEach(actions.removeDownload) }) {
-                    Text(if (tab == 0) "Remove all downloads" else "Remove all smart downloads")
-                }
-            }
-        }
-    }
-}
-
-/** The smart end of the Downloads page: the toggle, the min/max range and how it is doing. */
-@Composable
-private fun SmartDownloadsSection(state: MusicState, onSmartDownloads: (Boolean) -> Unit, onSmartDownloadsRange: (Int) -> Unit) {
-    CardDivider()
-    // A single line: the switch is the control, and the description it used to carry only made
-    // the row tall enough to push the cap slider down the page.
-    SettingItem("Smart downloads", icon = Glyph.Download, onClick = { onSmartDownloads(!state.smartDownloads) }, slim = true) {
-        Switch(checked = state.smartDownloads, onCheckedChange = onSmartDownloads,
-            modifier = Modifier.semantics { contentDescription = "Smart downloads" })
-    }
-    if (state.smartDownloads) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
-            // One scoop, the cap: the whole line is shorter and the control is thin.
-            val pick = remember(state.smartDownloadsMax) { mutableStateOf(state.smartDownloadsMax.toFloat()) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Keep up to", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                Text("${pick.value.toInt()} songs", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-            }
-            Slider(
-                value = pick.value,
-                onValueChange = { pick.value = it },
-                onValueChangeFinished = { onSmartDownloadsRange(pick.value.toInt()) },
-                valueRange = 1f..200f,
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-            )
-            state.smartDownloadsMessage?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp)) }
-            if (state.smartDownloadsBusy) LoadingLine(true, state.reducedMotion)
+            if (songs.isNotEmpty()) item { TextButton(onClick = { songs.forEach(actions.removeDownload) }) { Text("Remove all downloads") } }
         }
     }
 }
@@ -2250,7 +1642,7 @@ private fun SmartDownloadsSection(state: MusicState, onSmartDownloads: (Boolean)
 @Composable
 private fun SavedList(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onSave: (Track) -> Unit, onSearch: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        // Classic's and Apple's line; the Listening room goes straight to the songs.
+        // Classic's and Soft's line; the Listening room goes straight to the songs.
         if (!LocalLook.current.room) Text("Worth keeping.", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 12.dp))
         if (state.saved.isEmpty()) {
             EmptyState("Keep a good thing close", "Tap the heart on a recording to save it here.", Icons.Outlined.FavoriteBorder)
@@ -2355,15 +1747,8 @@ private const val SwapMs = 180
 
 @Composable
 private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onSeek: (Long) -> Unit,
-    onSave: (Track) -> Unit, onSkipTo: (Int) -> Unit, onProcessing: (Boolean) -> Unit, playbackPosition: StateFlow<Long>?, onRetryRadio: () -> Unit,
-    audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>?, metering: MeteringClaims,
-    onMinimize: () -> Unit, cover: CoverColours?,
-    onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics? = { null }, player: Player? = null, onVideoPlayback: (Boolean) -> Unit = {},
-    onVideoQuality: (Int) -> Unit = {},
-    onReturnFromFullScreen: () -> Unit = {},
-    lift: androidx.compose.runtime.MutableFloatState,
-    onPlayNext: () -> Unit = {}, onCancelNext: () -> Unit = {},
-    onFullScreen: (Boolean) -> Unit = {}) {
+    onSave: (Track) -> Unit, onSkipTo: (Int) -> Unit, onProcessing: (Boolean) -> Unit, playbackPosition: StateFlow<Long>?, onRetryRadio: () -> Unit, onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics?,
+    audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>?, metering: MeteringClaims) {
     val track = state.loadingTrack ?: state.current
     if (track == null) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { Text("Choose a recording to start listening.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -2381,47 +1766,56 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     // still be paused or skipped here. Only finding audio (resolving) holds Play/Pause back.
     val canSkip = !pending
     val upcoming = if (queueIndex >= 0) state.queue.withIndex().drop(queueIndex + 1) else emptyList()
+    val tones = LocalPlayerTones.current
+    val ground = if (tones != null) Modifier.background(Brush.verticalGradient(listOf(tones.top, tones.bottom)))
+        else Modifier.background(MaterialTheme.colorScheme.background)
+    OnPlayerTones(ground) {
     val scheme = MaterialTheme.colorScheme
     val look = LocalLook.current
-    val tones = LocalPlayerTones.current
-    val ground = when {
-        tones != null -> Modifier.background(tones.top)
-        else -> Modifier.background(scheme.background)
-    }
-    var videoFullScreen by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(videoFullScreen) { onFullScreen(videoFullScreen) }
-    // The full-screen dialog only exists while this page does; leaving the page must drop the flag
-    // so a later auto-advance does not think full screen is still up.
-    DisposableEffect(Unit) { onDispose { onFullScreen(false) } }
-    // The cover tone for the contents: Apple's tint on Apple, Room's room tone on Room (null
-    // leaves the page's own look alone).
-    CompositionLocalProvider(LocalPlayerTones provides tones) {
-    OnPlayerTones(ground) {
     val saved = state.saved.any { it.libraryKey() == track.libraryKey() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val screenHeight = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        // The cover fills the width between the gutters, sized to leave the title, meter and
-        // controls in view. Classic keeps its smaller 0.3.32 cover.
-        val gutter = 20.dp
-        val coverSize = when (look.choice) {
+        // Soft, as in 0.3.31: a soft, blurred wash of the cover behind everything; it fades with
+        // the track. The wash is drawing only and never takes touches or focus.
+        if (look.soft) Crossfade(track, Modifier.matchParentSize().testTag("soft-cover-wash").clearAndSetSemantics {},
+            animationSpec = tween(if (reduced) 0 else 240), label = "backdrop") { shown ->
+            Box(Modifier.fillMaxSize()) {
+                Artwork(shown, Modifier.fillMaxWidth().fillMaxHeight(.62f).graphicsLayer { alpha = .38f }.blur(60.dp), size = 120.dp)
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(scheme.background.copy(alpha = .35f),
+                    scheme.background.copy(alpha = .85f), scheme.background), endY = 1600f)))
+            }
+        }
+        // The cover fills the width between the gutters, up to 37% of the height, which leaves
+        // the poster title, meter and controls with the next song still in view. Classic keeps its
+        // smaller 0.3.32 cover; Soft's fills the whole width, as in 0.3.31.
+        val gutter = if (look.soft) 24.dp else 20.dp
+        // With the player pinned (Hum), open lyrics shrink the cover so the words get the room.
+        var lyricsOpen by rememberSaveable { mutableStateOf(false) }
+        val coverFull = when (look.choice) {
             LookChoice.CLASSIC -> (maxHeight * .31f).coerceIn(150.dp, 250.dp)
-            LookChoice.SOFT, LookChoice.ROOM -> minOf(maxWidth - 40.dp, maxHeight * .37f).coerceAtLeast(150.dp)
+            LookChoice.SOFT -> maxWidth - gutter * 2
+            LookChoice.ROOM -> minOf(maxWidth - 40.dp, maxHeight * .37f).coerceAtLeast(150.dp)
             LookChoice.HUM -> minOf(maxWidth - 40.dp, maxHeight * .30f).coerceAtLeast(150.dp)
         }
-        // The queue continues right under the controls, so scrolling up carries the cover and
-        // controls away and shows what plays next. Every look scrolls as one page: nothing is
-        // pinned, so the whole player moves out of the way instead of the list sliding under it.
-        val playerTail: @Composable () -> Unit = {
+        val coverShrunk = look.hum && lyricsOpen && track.source == labs.rtensor.music.data.Source.YOUTUBE
+        val coverFolded = coverShrunk && maxHeight < 720.dp
+        val coverSize by animateDpAsState(if (coverShrunk) minOf(coverFull, 96.dp) else coverFull, tween(if (reduced) 0 else 240), label = "cover size")
+        // The queue continues right under the controls, so scrolling down shows what plays next.
+        // Hum pins the player: only the queue below it scrolls, so the cover and controls never move.
+        val tailTop: @Composable () -> Unit = {
                     RouteLabel(state.routeLabel)
                     if (showsAudioComparison(state)) {
                         when (look.choice) {
                             LookChoice.CLASSIC -> ClassicAudioComparison(state, onProcessing)
-                            LookChoice.SOFT -> AudioComparison(state, onProcessing)
+                            LookChoice.SOFT -> SoftAudioComparison(state, onProcessing)
                             LookChoice.ROOM, LookChoice.HUM -> AudioComparison(state, onProcessing)
                         }
                     }
                     if (state.developerOptions) ChannelMonitor(state.audioProcessing.report, playing && !loading, track.id, audioLevels) { metering.claim("monitor", it) }
-                    LyricsPanel(track, onLyrics, reduced, Modifier.padding(top = 16.dp))
+        }
+        val tailLyrics: @Composable ((Boolean) -> Unit) -> Unit = { onOpenChange ->
+                    LyricsPanel(track, onLyrics, reduced, Modifier.padding(top = 16.dp), positions = playbackPosition, onSeek = onSeek, onOpenChange = onOpenChange)
+        }
+        val tailUpNext: @Composable () -> Unit = {
                     Spacer(Modifier.height(30.dp))
                     Row(Modifier.fillMaxWidth().signalRule(bottom = true).padding(bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
                         when (look.choice) {
@@ -2434,40 +1828,39 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                             style = if (look.soft) TextStyle(fontSize = 12.sp) else MonoSmall, color = scheme.onSurfaceVariant)
                     }
         }
+        val playerTail: @Composable () -> Unit = { tailTop(); tailLyrics { lyricsOpen = it }; tailUpNext() }
         val playerBlock: @Composable () -> Unit = {
                 Column(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        val wantsVideo = state.videoPlayback && player != null && state.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO
-                        if (wantsVideo) {
-                            // Only one PlayerView holds the surface at a time: while the dialog
-                            // is open the inline picture steps aside so the full-screen one owns it.
-                            if (videoFullScreen) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(look.card).background(Color.Black))
-                            } else {
-                                VideoSurface(player!!,
-                                    onToggleFullScreen = { videoFullScreen = true },
-                                    onToggleVideo = onVideoPlayback,
-                                    onMinimize = onMinimize,
-                                    reduced = reduced,
-                                    Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(look.card))
-                            }
-                        } else {
+                    // On a short phone even the small cover leaves the lyrics no room, so it folds away
+                    // while they are open and comes back when they close.
+                    AnimatedVisibility(!coverFolded,
+                        enter = if (reduced) EnterTransition.None else expandVertically(tween(240)) + fadeIn(tween(240)),
+                        exit = if (reduced) ExitTransition.None else shrinkVertically(tween(240)) + fadeOut(tween(160))) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Box(Modifier.width(coverSize)) {
                                 CoverDeck(track, queueIndex, state.queue.getOrNull(queueIndex - 1), state.queue.getOrNull(queueIndex + 1), reduced,
-                                    canPrevious = canSkip, canNext = canSkip && hasNext, onPrevious = onPrevious, onNext = onNext, onMinimize = onMinimize,
-                                    lift = lift, screenHeight = screenHeight)
-                                // The videos source: a video-return button that turns video back on.
-                                if (player != null && state.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO) {
-                                    IconButton(onClick = { onVideoPlayback(true) },
-                                        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(44.dp).clip(CircleShape)
-                                            .background(Color.Black.copy(alpha = .55f)).semantics { contentDescription = "Video playback" }) {
-                                        Icon(Glyph.Video, null, Modifier.size(22.dp), tint = Color.White)
-                                    }
-                                }
+                                    canPrevious = canSkip, canNext = canSkip && hasNext, onPrevious = onPrevious, onNext = onNext)
                             }
                         }
                     }
-                    if (look.classic) {
+                    if (look.soft) {
+                        // Soft, as in 0.3.31: the seek line under the cover, a big DM Sans title, then
+                        // Previous, a raspberry Play, Next and Save, each with its name underneath.
+                        Spacer(Modifier.height(16.dp))
+                        PlaybackTimeline(playbackPosition, position, duration, playing, reduced, pending, null, onSeek)
+                        Spacer(Modifier.height(18.dp))
+                        NowTitle(track, reduced, saved, { onSave(track) }) { shown ->
+                            ScrollingMetadata(shown.title, TextStyle(fontFamily = SoftFont, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium), Modifier.semantics { heading() })
+                            ScrollingMetadata(shown.artist, TextStyle(fontSize = 17.sp, lineHeight = 24.sp, color = scheme.onSurfaceVariant), Modifier.padding(top = 6.dp))
+                        }
+                        LoadingNote(state, loading, reduced, top = 8.dp)
+                        Spacer(Modifier.height(17.dp))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { TransportButton("Previous", Glyph.Previous, onPrevious, canSkip) }
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { PlayButton(if (loading) 0 else if (playing) 1 else 2, !state.resolving, reduced, onToggle) }
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { TransportButton("Next", Glyph.Next, onNext, canSkip && hasNext) }
+                        }
+                    } else if (look.classic) {
                         // Classic, as in 0.3.32: the seek line under the cover, a display title, square
                         // Previous/Next either side of one wide Play button.
                         Spacer(Modifier.height(16.dp))
@@ -2517,11 +1910,19 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                             TransportButton("Next", Glyph.Next, onNext, enabled = canSkip && hasNext)
                         }
                     }
+                    if (!look.hum) playerTail()
                 }
         }
         val queueItems: LazyListScope.() -> Unit = {
-            items(upcoming, key = { (index, item) -> "q$index:${item.id}" }) { (index, item) ->
-                TrackRow(item, false, false, { onSkipTo(index) }, null, motionModifier(), SongMenuTarget(item, queueIndex = index))
+            // Keyed by song (plus its repeat number), never by position: a position in the key changes
+            // for every row each time the track advances, so the whole list faded out and in on top of
+            // itself and drew across the controls.
+            val seen = HashMap<String, Int>()
+            val queueKeys = upcoming.map { (_, item) -> "q:${item.id}:${seen.merge(item.id, 1, Int::plus)}" }
+            items(upcoming.size, key = { queueKeys[it] }) { slot ->
+                val (index, item) = upcoming[slot]
+                TrackRow(item, false, false, { onSkipTo(index) }, null,
+                    if (reduced) Modifier else Modifier.animateItem(fadeOutSpec = null), SongMenuTarget(item, queueIndex = index))
             }
             item(key = "save-queue") {
                 val menus = LocalSongMenus.current
@@ -2532,414 +1933,42 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                     HorizontalDivider(color = scheme.outline, thickness = .5.dp)
                     Text(when {
                         !state.autoplay -> "The queue ends here. Turn on Autoplay radio in Settings to keep going."
-                        state.radioLoading -> "Getting recommendations…"
+                        state.radioLoading -> "Getting ${state.recommendationEngine.label} recommendations…"
                         state.radioError != null -> state.radioError
                         track.source == labs.rtensor.music.data.Source.LOCAL -> "Local recording · choose another song or add recordings to the queue."
-                        else -> "Recommendations continue after this queue."
+                        else -> "${state.recommendationEngine.label} recommendations continue after this queue."
                     },
                         fontSize = 12.sp, lineHeight = 18.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp))
                     if (state.autoplay && state.radioError != null) TextButton(onClick = onRetryRadio) { Text("Retry recommendations") }
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = gutter, end = gutter, top = 10.dp, bottom = 32.dp)) {
+        if (look.hum) Column(Modifier.fillMaxSize().padding(start = gutter, end = gutter, top = 10.dp)) {
+            playerBlock()
+            // The lyric window fills what is left under the pinned player, and opening the lyrics brings
+            // them to the top of that area, so the current line is always in view.
+            val tailList = rememberLazyListState()
+            val tailScope = rememberCoroutineScope()
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                CompositionLocalProvider(LocalLyricsViewport provides maxHeight) {
+                    LazyColumn(Modifier.fillMaxSize(), state = tailList, contentPadding = PaddingValues(bottom = 32.dp)) {
+                        item(key = "player-tail") { Column { tailTop() } }
+                        item(key = "lyrics") {
+                            Column { tailLyrics { open ->
+                                lyricsOpen = open
+                                if (open) tailScope.launch { if (reduced) tailList.scrollToItem(1) else tailList.animateScrollToItem(1) }
+                            } }
+                        }
+                        item(key = "up-next") { Column { tailUpNext() } }
+                        queueItems()
+                    }
+                }
+            }
+        } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = gutter, end = gutter, top = 10.dp, bottom = 32.dp)) {
             item(key = "player") { playerBlock() }
-            item(key = "player-tail") { playerTail() }
             queueItems()
         }
-        // Full screen is its own window so the picture covers the whole display, system bars included.
-        if (videoFullScreen && state.videoPlayback && player != null && state.recommendationEngine == RecommendationEngine.YOUTUBE_VIDEO) {
-            FullScreenVideo(player,
-                            host = LocalContext.current as? Activity,
-                            title = track.title,
-                            playing = playing, position = position, duration = duration,
-                            quality = state.videoQuality, onQuality = onVideoQuality, onSeek = onSeek,
-                            onExitFullScreen = { videoFullScreen = false; onReturnFromFullScreen() },
-                            onToggle = onToggle, onNext = onNext, onPrevious = onPrevious,
-                            reduced = reduced,
-                            countdown = state.nextAutoplayCountdown,
-                            nextUp = state.nextAutoplayTrack,
-                            onPlayNext = onPlayNext, onCancelNext = onCancelNext)
-        }
     }
-    }
-    }
-}
-
-/** The video for the YouTube source: PlayerView in the cover position with its own full-screen and audio-only arrows.
- *  A downward drag anywhere on the picture minimizes the player, the same gesture the cover uses. */
-@Composable
-private fun VideoSurface(player: Player, onToggleFullScreen: () -> Unit, onToggleVideo: (Boolean) -> Unit, onMinimize: () -> Unit,
-    reduced: Boolean, modifier: Modifier = Modifier) {
-    // The gesture sits on an invisible layer above the PlayerView: its surface consumes touch
-    // events, so a detector on the parent box never saw the drag.
-    var pulled by remember { mutableFloatStateOf(0f) }
-    Box(modifier.background(Color.Black)) {
-        androidx.compose.ui.viewinterop.AndroidView(
-            factory = { ctx ->
-                (android.view.LayoutInflater.from(ctx).inflate(labs.rtensor.music.R.layout.view_video_texture, null) as androidx.media3.ui.PlayerView).apply {
-                    setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM)
-                    keepScreenOn = true
-                }
-            },
-            update = { it.player = player },
-            modifier = Modifier.fillMaxSize(),
-        )
-        Box(Modifier.fillMaxSize().pointerInput(Unit) {
-            detectVerticalDragGestures(
-                onDragStart = { pulled = 0f },
-                onVerticalDrag = { change, amount ->
-                    change.consume()
-                    pulled = (pulled + amount).coerceAtLeast(0f)
-                },
-                onDragEnd = {
-                    if (pulled > 90.dp.toPx()) onMinimize()
-                    pulled = 0f
-                },
-                onDragCancel = { pulled = 0f },
-            )
-        })
-        Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            IconButton(onClick = { onToggleVideo(false) },
-                modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f))
-                    .semantics { contentDescription = "Audio only" }) {
-                Icon(Glyph.MusicNote, null, Modifier.size(22.dp), tint = Color.White)
-            }
-            IconButton(onClick = onToggleFullScreen,
-                modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f))
-                    .semantics { contentDescription = "Full screen" }) {
-                Icon(Glyph.Fullscreen, null, Modifier.size(22.dp), tint = Color.White)
-            }
-        }
-    }
-}
-
-/** Full-screen video in YouTube's landscape player: the picture alone on black, a scrubber,
- *  transport, a quality menu, and controls that fade away while it plays. A double tap on either
- *  side jumps ten seconds with an immediate ripple; Back or a swipe down leaves full screen.
- *  Motion follows the app's fluid-language rules: feedback on the press, springs instead of
- *  fixed durations, and no movement at all when the system asks for reduced motion. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun FullScreenVideo(player: Player, host: Activity?, title: String, playing: Boolean,
-    position: Long, duration: Long, quality: Int, onQuality: (Int) -> Unit, onSeek: (Long) -> Unit,
-    onExitFullScreen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
-    reduced: Boolean, countdown: Int, nextUp: Track?, onPlayNext: () -> Unit = {}, onCancelNext: () -> Unit = {}) {
-    // Closing is owned outside the dialog so the system Back gesture can start the same fade.
-    var closing by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = { if (!closing) closing = true }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val view = LocalView.current
-        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-        DisposableEffect(dialogWindow, view) {
-            if (dialogWindow != null) {
-                dialogWindow.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
-                WindowCompat.getInsetsController(dialogWindow, view).apply {
-                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    hide(WindowInsetsCompat.Type.systemBars())
-                }
-            }
-            onDispose {
-                if (dialogWindow != null) WindowCompat.getInsetsController(dialogWindow, view).show(WindowInsetsCompat.Type.systemBars())
-            }
-        }
-        // The player turns the phone to landscape like YouTube does, and hands it back on exit.
-        DisposableEffect(host) {
-            host?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            onDispose { host?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-        }
-        var controls by remember { mutableStateOf(true) }
-        var menu by remember { mutableStateOf(false) }
-        var scrub by remember { mutableStateOf<Float?>(null) }
-        // Double-tap seek: direction (-1 back, 1 forward) and a tick so a repeated tap replays the ripple.
-        var seekDir by remember { mutableIntStateOf(0) }
-        var seekTick by remember { mutableIntStateOf(0) }
-        val seekAlpha = remember { Animatable(0f) }
-        // The picture is revealed from black on entry and dimmed back to black before the dialog
-        // leaves. The fade covers the surface's first frame and, more importantly, the rotation
-        // back to portrait, so the exit never shows a stretched or frozen frame.
-        var entered by remember { mutableStateOf(false) }
-        val orientation = LocalConfiguration.current.orientation
-        val inPortrait by rememberUpdatedState(orientation == Configuration.ORIENTATION_PORTRAIT)
-        val inLandscape by rememberUpdatedState(orientation == Configuration.ORIENTATION_LANDSCAPE)
-        // The picture is revealed only once the activity has rotated into landscape; the way back
-        // out keeps the black cover until portrait is reached. A timeout keeps a black screen
-        // from becoming a dead end when the device refuses the rotation.
-        LaunchedEffect(Unit) { withTimeoutOrNull(900) { while (!inLandscape) delay(16) }; entered = true }
-        val scrim by animateFloatAsState(if (closing) 1f else if (entered) 0f else 1f,
-            tween(if (reduced) 0 else if (closing) 140 else 200), label = "fullscreen scrim")
-        // Cancel/X on the end screen dismiss the pending item and leave full screen, so the
-        // prepared next video is never left sitting in the full-screen window.
-        val cancelAndExit: () -> Unit = { onCancelNext(); if (!closing) closing = true }
-        LaunchedEffect(closing) {
-            if (!closing) return@LaunchedEffect
-            delay(if (reduced) 0 else 150)
-            host?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            withTimeoutOrNull(1_000) { while (!inPortrait) delay(16) }
-            onExitFullScreen()
-        }
-        // The pointer detector is remembered once; read the live timeline through these.
-        val livePosition by rememberUpdatedState(position)
-        val liveDuration by rememberUpdatedState(duration)
-        // Controls stay while paused or while a menu/scrub is in progress; only playback lets them rest.
-        LaunchedEffect(controls, playing, menu, scrub) {
-            if (controls && playing && !menu && scrub == null) {
-                delay(4_000)
-                controls = false
-            }
-        }
-        // The ripple lands on the tap, then withdraws. It never animates in: the response is immediate.
-        LaunchedEffect(seekTick) {
-            if (seekTick == 0) return@LaunchedEffect
-            seekAlpha.snapTo(1f)
-            delay(450)
-            seekAlpha.animateTo(0f, tween(FadeSwapMs))
-            seekDir = 0
-        }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            androidx.compose.ui.viewinterop.AndroidView(
-                factory = { ctx ->
-                    (android.view.LayoutInflater.from(ctx).inflate(labs.rtensor.music.R.layout.view_video_texture, null) as androidx.media3.ui.PlayerView).apply {
-                        setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT)
-                        keepScreenOn = true
-                    }
-                },
-                update = { it.player = player },
-                modifier = Modifier.fillMaxSize(),
-            )
-            // A transparent layer above the surface: a tap shows or hides the controls, a double tap
-            // on either half seeks, a downward drag leaves. The tap detector pays its double-tap
-            // delay because the gesture really exists here; the drag only commits past touch slop.
-            Box(Modifier.fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = {
-                            if (menu) menu = false else controls = !controls
-                        },
-                        onDoubleTap = { offset ->
-                            if (menu) { menu = false } else {
-                                val dir = if (offset.x < size.width / 2f) -1 else 1
-                                val target = (livePosition + dir * 10_000L).coerceIn(0L, liveDuration.coerceAtLeast(0L))
-                                onSeek(target)
-                                seekDir = dir
-                                seekTick++
-                            }
-                        },
-                    )
-                }
-                .pointerInput(Unit) {
-                    var pulled = 0f
-                    var dragStartY = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { pulled = 0f; dragStartY = it.y },
-                        onVerticalDrag = { change, amount ->
-                            change.consume()
-                            pulled += amount
-                        },
-                        onDragEnd = {
-                            when {
-                                // The status bar region belongs to the system: a drag from it must not dismiss full screen.
-                                pulled > 90.dp.toPx() && dragStartY > 56.dp.toPx() && !closing -> closing = true
-                                pulled < -40.dp.toPx() -> controls = true
-                            }
-                            pulled = 0f
-                        },
-                        onDragCancel = { pulled = 0f },
-                    )
-                },
-            )
-            // Ten-second jump: two chevrons and the amount on the side that was tapped.
-            if (seekDir != 0) {
-                Box(Modifier.align(if (seekDir < 0) Alignment.CenterStart else Alignment.CenterEnd)
-                    .padding(horizontal = 48.dp).size(92.dp)
-                    .graphicsLayer { alpha = seekAlpha.value }
-                    .clip(CircleShape).background(Color.Black.copy(alpha = .4f)),
-                    contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        val arrow = if (seekDir < 0) Icons.Outlined.KeyboardArrowLeft else Icons.Outlined.KeyboardArrowRight
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(arrow, null, Modifier.size(26.dp), tint = Color.White)
-                            Icon(arrow, null, Modifier.offset(x = (-10).dp).size(26.dp), tint = Color.White)
-                        }
-                        Text("10 seconds", color = Color.White, fontSize = 11.sp)
-                    }
-                }
-            }
-            // Chrome materialises with a fade; reduced motion takes the fade's place, not a slide.
-            AnimatedVisibility(visible = controls,
-                enter = fadeIn(tween(if (reduced) 0 else 160)),
-                exit = fadeOut(tween(if (reduced) 0 else 220)),
-                modifier = Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(108.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .55f), Color.Transparent))))
-                    Row(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 8.dp, top = 4.dp, end = 20.dp)
-                        .fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        VideoControlButton("Exit full screen", reduced = reduced, onClick = { if (!closing) closing = true }) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(26.dp), tint = Color.White)
-                        }
-                        Text(title, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            letterSpacing = .1.sp, modifier = Modifier.weight(1f).padding(start = 6.dp))
-                    }
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(196.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .78f)))))
-                    Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().fillMaxWidth()
-                        .padding(start = 20.dp, end = 12.dp, bottom = 8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val shown = scrub?.let { (it * duration).toLong() } ?: position
-                            Text(clock(shown), color = Color.White, fontSize = 12.sp,
-                                modifier = Modifier.widthIn(min = 38.dp), textAlign = TextAlign.Start)
-                            Slider(
-                                value = if (duration > 0) (scrub ?: (position.toFloat() / duration)).coerceIn(0f, 1f) else 0f,
-                                onValueChange = { scrub = it },
-                                onValueChangeFinished = {
-                                    scrub?.let { onSeek((it * duration).toLong()) }
-                                    scrub = null
-                                },
-                                thumb = {
-                                    Box(Modifier.size(14.dp).clip(CircleShape).background(HumPink))
-                                },
-                                track = { state ->
-                                    val range = state.valueRange
-                                    val fraction = if (range.endInclusive > range.start)
-                                        ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f) else 0f
-                                    Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp))
-                                        .background(Color.White.copy(alpha = .3f))) {
-                                        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(HumPink))
-                                    }
-                                },
-                                colors = SliderDefaults.colors(activeTrackColor = HumPink, inactiveTrackColor = Color.White.copy(alpha = .3f),
-                                    thumbColor = HumPink),
-                                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                            )
-                            Text(clock(duration), color = Color.White.copy(alpha = .8f), fontSize = 12.sp,
-                                modifier = Modifier.widthIn(min = 38.dp), textAlign = TextAlign.End)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            VideoControlButton("Previous", size = 52.dp, reduced = reduced, onClick = onPrevious) {
-                                Icon(Glyph.Previous, null, Modifier.size(30.dp), tint = Color.White)
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            VideoControlButton(if (playing) "Pause" else "Play", size = 64.dp, reduced = reduced, onClick = onToggle) {
-                                Icon(if (playing) Glyph.Pause else Icons.Outlined.PlayArrow, null, Modifier.size(40.dp), tint = Color.White)
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            VideoControlButton("Next", size = 52.dp, reduced = reduced, onClick = onNext) {
-                                Icon(Glyph.Next, null, Modifier.size(30.dp), tint = Color.White)
-                            }
-                            Spacer(Modifier.weight(1f))
-                            val source = remember { MutableInteractionSource() }
-                            val pressed by source.collectIsPressedAsState()
-                            val scale by animateFloatAsState(if (pressed && !reduced) .94f else 1f,
-                                if (reduced) snap<Float>() else PressSpring, label = "quality press")
-                            Row(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
-                                .clip(RoundedCornerShape(50)).clickable(interactionSource = source, indication = LocalIndication.current) { menu = !menu }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .semantics { contentDescription = "Video quality" },
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.Settings, null, Modifier.size(20.dp), tint = Color.White)
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (quality <= 0) "Auto" else "${quality}p", color = Color.White, fontSize = 12.sp)
-                            }
-                            VideoControlButton("Exit full screen", size = 52.dp, reduced = reduced, onClick = { if (!closing) closing = true }) {
-                                Icon(Glyph.FullscreenExit, null, Modifier.size(26.dp), tint = Color.White)
-                            }
-                        }
-                    }
-                }
-            }
-            // The menu grows out of the gear that opened it, so its origin is obvious.
-            AnimatedVisibility(
-                visible = menu,
-                enter = fadeIn(tween(if (reduced) 0 else 140)) + scaleIn(initialScale = if (reduced) 1f else .92f,
-                    animationSpec = tween(if (reduced) 0 else 180), transformOrigin = TransformOrigin(1f, 1f)),
-                exit = fadeOut(tween(if (reduced) 0 else 120)) + scaleOut(targetScale = if (reduced) 1f else .94f,
-                    animationSpec = tween(if (reduced) 0 else 140), transformOrigin = TransformOrigin(1f, 1f)),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 84.dp),
-            ) {
-                Surface(color = LocalLook.current.stage, shape = LocalLook.current.control, modifier = Modifier.width(216.dp)) {
-                    Column(Modifier.padding(vertical = 8.dp)) {
-                        Text("Quality", color = Color.White.copy(alpha = .65f), fontSize = 12.sp,
-                            letterSpacing = .2.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-                        listOf(0 to "Auto", 1080 to "1080p", 720 to "720p", 480 to "480p", 360 to "360p", 240 to "240p", 144 to "144p").forEach { (height, label) ->
-                            Row(Modifier.fillMaxWidth().clickable {
-                                onQuality(height); menu = false
-                            }.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                if (quality == height) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = Color.White)
-                            }
-                        }
-                    }
-                }
-            }
-            if (scrim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim)))
-            // YouTube's own end-of-video screen: black, next cover + title, and a 5-second choice.
-            // It covers the picture completely, so the next item never visibly starts underneath it.
-            AnimatedVisibility(
-                visible = countdown > 0 && nextUp != null,
-                enter = if (reduced) EnterTransition.None else fadeIn(tween(180)),
-                exit = if (reduced) ExitTransition.None else fadeOut(tween(140)),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                val up = nextUp ?: return@AnimatedVisibility
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("Up next in ${countdown}", color = Color.White, fontSize = 19.sp,
-                            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        IconButton(onClick = cancelAndExit, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Outlined.Close, "Cancel autoplay", Modifier.size(26.dp), tint = Color.White)
-                        }
-                    }
-                    Row(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 40.dp),
-                        horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1.15f).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
-                            Artwork(up, Modifier.fillMaxSize(), size = 480.dp)
-                            Text(clock(up.durationMs),
-                                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
-                                    .background(Color.Black.copy(alpha = .78f), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp))
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(up.title, color = Color.White, fontSize = 24.sp, lineHeight = 30.sp,
-                                fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            if (up.artist.isNotBlank()) {
-                                Spacer(Modifier.height(10.dp))
-                                Text(up.artist, color = Color.White.copy(alpha = .6f), fontSize = 15.sp, maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                    Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 22.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Button(onClick = cancelAndExit, shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = .14f), contentColor = Color.White),
-                            modifier = Modifier.weight(1f).height(52.dp)) {
-                            Text("Cancel", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Button(onClick = onPlayNext, shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f).height(52.dp)) {
-                            Text("Play now", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-/** A player control that answers on the press: a small spring scale, no waiting for release. */
-@Composable
-private fun VideoControlButton(description: String, size: Dp = 48.dp, reduced: Boolean, onClick: () -> Unit,
-    content: @Composable () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && !reduced) .9f else 1f,
-        if (reduced) snap<Float>() else PressSpring, label = "video control press")
-    Box(Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
-        .clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick)
-        .semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
-        content()
     }
 }
 
@@ -2949,8 +1978,8 @@ private fun NowTitle(track: Track, reduced: Boolean, saved: Boolean, onSave: () 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         AnimatedContent(track, modifier = Modifier.weight(1f), contentKey = { it.id }, label = "now title", transitionSpec = {
             if (reduced) (EnterTransition.None togetherWith ExitTransition.None).using(null)
-            else ((fadeIn(tween(220, 60, EmphasizedDecelerate)) + slideInVertically(tween(SheetFastMs, easing = EmphasizedDecelerate)) { it / 4 }) togetherWith
-                (fadeOut(tween(TickMs)) + slideOutVertically(tween(140, easing = EmphasizedAccelerate)) { -it / 8 })).using(SizeTransform(clip = false))
+            else ((fadeIn(tween(220, 60, EmphasizedDecelerate)) + slideInVertically(tween(280, easing = EmphasizedDecelerate)) { it / 4 }) togetherWith
+                (fadeOut(tween(100)) + slideOutVertically(tween(140, easing = EmphasizedAccelerate)) { -it / 8 })).using(SizeTransform(clip = false))
         }) { shown -> Column(Modifier.fillMaxWidth()) { content(shown) } }
         Spacer(Modifier.width(12.dp))
         val accent = LocalAccent.current
@@ -2973,7 +2002,7 @@ private fun LoadingNote(state: MusicState, loading: Boolean, reduced: Boolean, t
     Box(Modifier.padding(top = top).height(16.dp)) {
         androidx.compose.animation.AnimatedVisibility(loading, enter = fadeIn(tween(if (reduced) 0 else QuickMs)), exit = fadeOut(tween(if (reduced) 0 else QuickMs))) {
             Text(look.label(if (state.resolving) "Finding audio…" else "Buffering…"), style = if (look.classic) MonoSmall else TextStyle(fontFamily = font, fontSize = 12.sp),
-                color = MaterialTheme.colorScheme.onSurface, lineHeight = 16.sp)
+                color = if (look.soft) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, lineHeight = 16.sp)
         }
     }
 }
@@ -3004,8 +2033,8 @@ private fun WidePlayButton(mode: Int, enabled: Boolean, reduced: Boolean, onClic
 }
 
 /**
- * On the player with a cover tone, content reads as on ink for Room (paper text, lifted accent)
- * or keeps the platform's labels with an AA-safe secondary for Apple. Elsewhere it does nothing
+ * On the player with a cover gradient, content reads as on ink: paper text, muted paper for
+ * secondary text, and the accent lifted so it stands out from the tone. Elsewhere it does nothing
  * but apply [modifier].
  */
 @Composable
@@ -3013,20 +2042,17 @@ private fun OnPlayerTones(modifier: Modifier = Modifier, content: @Composable ()
     val tones = LocalPlayerTones.current
     if (tones == null) { Box(modifier) { content() }; return }
     val accent = LocalAccent.current
-    val look = LocalLook.current
     val lifted = remember(accent.accent, tones) { accentOnTone(accent.accent, tones.top) }
     val base = MaterialTheme.colorScheme
     val scheme = remember(base, tones, lifted) {
-        val ground = tones.top
-        base.copy(primary = Paper, onPrimary = Ink, background = ground, onBackground = Paper, surface = ground, onSurface = Paper,
-            surfaceVariant = Paper.copy(alpha = .12f).compositeOver(ground), onSurfaceVariant = PaperMuted,
-            outline = Paper.copy(alpha = .3f).compositeOver(ground), outlineVariant = Paper.copy(alpha = .18f).compositeOver(ground),
+        base.copy(primary = Paper, onPrimary = Ink, background = tones.top, onBackground = Paper, surface = tones.top, onSurface = Paper,
+            surfaceVariant = Paper.copy(alpha = .12f).compositeOver(tones.top), onSurfaceVariant = PaperMuted,
+            outline = Paper.copy(alpha = .3f).compositeOver(tones.top), outlineVariant = Paper.copy(alpha = .18f).compositeOver(tones.top),
             primaryContainer = lifted, onPrimaryContainer = onAccentFor(lifted), secondaryContainer = lifted, onSecondaryContainer = onAccentFor(lifted))
     }
-    val actor = AccentColours(lifted, onAccentFor(lifted), accent.onDock)
-    CompositionLocalProvider(LocalAccent provides actor) {
+    CompositionLocalProvider(LocalAccent provides AccentColours(lifted, onAccentFor(lifted), accent.onDock)) {
         MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
-            Box(modifier) { CompositionLocalProvider(LocalContentColor provides scheme.onSurface) { content() } }
+            Box(modifier) { CompositionLocalProvider(LocalContentColor provides Paper) { content() } }
         }
     }
 }
@@ -3115,43 +2141,41 @@ private fun comparisonDetail(state: MusicState): String {
 }
 
 /**
- * Apple's Original/Processed control: a two-segment switch on a rounded track, with a lifted
- * white thumb for the chosen side. Same state, callbacks and explanation as the other looks.
+ * Soft's Original/Processed control, as in 0.3.31: two filter chips. Same state, callbacks and
+ * explanation as the other looks.
  */
 @Composable
-private fun AppleAudioComparison(state: MusicState, onProcessing: (Boolean) -> Unit) {
+private fun SoftAudioComparison(state: MusicState, onProcessing: (Boolean) -> Unit) {
     val audio = state.audioProcessing
     val report = audio.report
     val waiting = audio.available && (state.loadingTrack != null || report == null)
     val ready = audio.available && report?.comparisonAvailable == true && state.loadingTrack == null
     val processed = audio.selectedProcessed && (waiting || report?.comparisonAvailable == true)
-    val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
-        // One switch (on is Processed), laid out as a two-segment control with a lifted thumb.
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).height(IntrinsicSize.Min).clip(CircleShape)
-                .background(scheme.surfaceVariant)
-                .toggleable(value = processed, enabled = ready, role = Role.Switch, onValueChange = onProcessing)
-                .semantics { contentDescription = "Processed audio" }
-                .padding(3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (side in listOf(false, true)) {
-                val on = side == processed
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
-                        .then(if (on) Modifier.background(if (ready) scheme.surface else scheme.surface.copy(alpha = .7f)) else Modifier),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(if (side) listOfNotNull("Processed", report?.let(::layoutName)).joinToString(" · ") else "Original",
-                        fontFamily = AppleFont, fontSize = 13.sp, lineHeight = 17.sp,
-                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1,
-                        color = if (!ready) scheme.onSurfaceVariant.copy(alpha = .6f) else if (on) scheme.onSurface else scheme.onSurfaceVariant)
-                }
-            }
+        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !processed, onClick = { onProcessing(false) }, enabled = ready,
+                label = { Text("Original") }, modifier = Modifier.semantics { contentDescription = "Original audio" })
+            FilterChip(selected = processed, onClick = { onProcessing(true) }, enabled = ready,
+                label = { Text("Processed") }, modifier = Modifier.semantics { contentDescription = "Processed audio" })
         }
-        Text(comparisonDetail(state), fontFamily = AppleFont, fontSize = 12.sp, lineHeight = 17.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        Text(comparisonDetail(state), fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * Soft's player control, as in 0.3.31: an outlined rounded icon button with its name underneath.
+ * The button carries the name; the caption below is not read twice.
+ */
+@Composable
+private fun SoftControl(label: String, image: ImageVector, onClick: () -> Unit, enabled: Boolean = true, highlighted: Boolean = false) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        OutlinedIconButton(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp), border = BorderStroke(.5.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
+            val tint by animateColorAsState(if (highlighted) MaterialTheme.colorScheme.primary else if (enabled) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .35f), tween(if (LocalReducedMotion.current) 0 else 180), label = "control tint")
+            Icon(image, null, Modifier.size(21.dp), tint = tint)
+        }
+        Text(label, fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp).clearAndSetSemantics {})
     }
 }
 
@@ -3345,8 +2369,7 @@ private class DeckChange(val outgoing: Track?, val from: Float, val thrown: Bool
  */
 @Composable
 private fun CoverDeck(track: Track, index: Int, previousTrack: Track?, nextTrack: Track?, reduced: Boolean,
-    canPrevious: Boolean, canNext: Boolean, onPrevious: () -> Unit, onNext: () -> Unit, onMinimize: () -> Unit,
-    lift: MutableFloatState, screenHeight: Float) {
+    canPrevious: Boolean, canNext: Boolean, onPrevious: () -> Unit, onNext: () -> Unit) {
     val drag = remember { mutableFloatStateOf(0f) }
     val memory = remember { DeckMemory(track, index) }
     // Worked out while composing, so the very first frame of a new track is already right:
@@ -3373,7 +2396,6 @@ private fun CoverDeck(track: Track, index: Int, previousTrack: Track?, nextTrack
     BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f)) {
         val width = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val flick = with(LocalDensity.current) { 700.dp.toPx() }
-        val dismissAt = with(LocalDensity.current) { 110.dp.toPx() }
         suspend fun slide(to: Float, ms: Int, easing: Easing) {
             animate(drag.floatValue, to, animationSpec = tween(if (reduced) 0 else ms, easing = easing)) { v, _ -> drag.floatValue = v }
         }
@@ -3423,31 +2445,12 @@ private fun CoverDeck(track: Track, index: Int, previousTrack: Track?, nextTrack
             }
             .pointerInput(Unit) {
                 val tracker = VelocityTracker()
-                val touchSlop = viewConfiguration.touchSlop
-                // 0 until the gesture commits to an axis, then 1 sideways or 2 downwards.
-                var axis = 0
-                fun settleVertical() {
-                    memory.motion = scope.launch {
-                        animate(lift.floatValue, 0f, animationSpec = tween(if (reduced) 0 else SwapMs, easing = EmphasizedDecelerate)) { v, _ -> lift.floatValue = v }
-                    }
-                }
-                fun applyDelta(delta: Float) {
-                    if (axis == 2) {
-                        // Downwards is the way back to the mini player.
-                        if (delta >= 0f || lift.floatValue > 0f) lift.floatValue = (lift.floatValue + delta).coerceAtLeast(0f)
-                    } else {
-                        val x = drag.floatValue
-                        // Resist past the edge when there is nothing to swipe to.
-                        val blocked = (x + delta < 0 && !allowNext) || (x + delta > 0 && !allowPrevious)
-                        drag.floatValue = x + if (blocked) delta * .2f else delta
-                    }
-                }
-                fun release() {
-                    if (axis == 2) {
-                        val velocity = tracker.calculateVelocity().y
-                        val minimize = lift.floatValue > dismissAt || (velocity > flick && lift.floatValue > 0f)
-                        if (minimize) onMinimize() else settleVertical()
-                    } else {
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        memory.motion?.cancel(); tracker.resetTracking()
+                        if (memory.dragOwner != currentId) { memory.dragOwner = currentId; drag.floatValue = 0f }
+                    },
+                    onDragEnd = {
                         val x = drag.floatValue
                         val v = tracker.calculateVelocity().x
                         val goNext = allowNext && (x < -width / 3 || (v < -flick && x < 0))
@@ -3463,62 +2466,18 @@ private fun CoverDeck(track: Track, index: Int, previousTrack: Track?, nextTrack
                                 if (memory.thrownFor == thrown) { memory.thrownFor = ""; slide(0f, SwapMs, EmphasizedDecelerate) }
                             } else slide(0f, SwapMs, EmphasizedDecelerate)
                         }
-                    }
-                }
-                // A hand-written detector, because detectDragGestures consumes every drag it sees.
-                // Upward drags belong to the page underneath: leaving them unconsumed lets the
-                // player's cover, controls and queue scroll as one page instead of pinning the
-                // cover. Sideways drags turn the deck and a downward drag minimises the player.
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    tracker.resetTracking()
-                    tracker.addPosition(down.uptimeMillis, down.position)
-                    axis = 0
-                    var travelX = 0f
-                    var travelY = 0f
-                    var started = false
-                    var lifted = false
-                    while (true) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        if (!started) {
-                            if (change.isConsumed) break
-                            val dx = change.positionChange().x
-                            val dy = change.positionChange().y
-                            travelX += dx; travelY += dy
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                            if (abs(travelX) > touchSlop || abs(travelY) > touchSlop) {
-                                axis = if (abs(travelY) > abs(travelX)) 2 else 1
-                                // Started upwards: the page takes it, so do not consume.
-                                if (axis == 2 && travelY < 0f) return@awaitEachGesture
-                                started = true
-                                memory.motion?.cancel()
-                                lift.floatValue = 0f
-                                if (memory.dragOwner != currentId) { memory.dragOwner = currentId; drag.floatValue = 0f }
-                                change.consume()
-                                // Drop the slop, so the card does not jump when the drag starts.
-                                val past = if (axis == 2) travelY - Math.signum(travelY) * touchSlop
-                                else travelX - Math.signum(travelX) * touchSlop
-                                applyDelta(past)
-                            }
-                        } else {
-                            val dx = change.positionChange().x
-                            val dy = change.positionChange().y
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                            change.consume()
-                            applyDelta(if (axis == 2) dy else dx)
-                        }
-                        if (change.changedToUpIgnoreConsumed()) { lifted = true; break }
-                    }
-                    if (!started) return@awaitEachGesture
-                    if (lifted) release()
-                    else if (axis == 2) settleVertical()
-                    else memory.motion = scope.launch { slide(0f, SwapMs, EmphasizedDecelerate) }
+                    },
+                    onDragCancel = { memory.motion = scope.launch { slide(0f, SwapMs, EmphasizedDecelerate) } },
+                ) { change, delta ->
+                    change.consume()
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    val x = drag.floatValue
+                    // Resist past the edge when there is nothing to swipe to.
+                    val blocked = (x + delta < 0 && !allowNext) || (x + delta > 0 && !allowPrevious)
+                    drag.floatValue = x + if (blocked) delta * .2f else delta
                 }
             }
-            .semantics {
-                contentDescription = "Cover for ${track.title}. Swipe left for next, right for previous, down to minimize."
-                customActions = listOf(CustomAccessibilityAction("Minimize player") { onMinimize(); true })
-            },
+            .semantics { contentDescription = "Cover for ${track.title}. Swipe left for next, right for previous." },
             size = 400.dp)
     }
 }
@@ -3570,7 +2529,8 @@ private fun ProgressLine(position: Long, duration: Long, playing: Boolean, reduc
     val seek by rememberUpdatedState(onSeek)
     val scope = rememberCoroutineScope()
     val classic = LocalLook.current.classic
-    // Classic's line is ink on a square track; the Listening room uses the accent, with a thumb.
+    val soft = LocalLook.current.soft
+    // Classic's line is ink on a square track; the Listening room's is the accent, rounded, with a thumb.
     // The accent as a mark: lifted or deepened until it stands out 3:1 from the page (a fixed
     // orange on paper was 2.7:1).
     val ground = MaterialTheme.colorScheme.background
@@ -3617,6 +2577,17 @@ private fun ProgressLine(position: Long, duration: Long, playing: Boolean, reduc
             }
             return@Canvas
         }
+        if (soft) {
+            // Soft, as in 0.3.31: a thin raspberry line with a round thumb.
+            val h = (4.dp + 2.dp * g).toPx()
+            val y = center.y - h / 2
+            drawRoundRect(line, Offset(0f, y), Size(size.width, h), CornerRadius(h / 2))
+            val played = size.width * fraction()
+            drawRoundRect(accent, Offset(0f, y), Size(played.coerceAtLeast(h), h), CornerRadius(h / 2))
+            val r = (6.dp + 3.dp * g).toPx()
+            drawCircle(accent, r, Offset(played.coerceIn(r, size.width - r), center.y))
+            return@Canvas
+        }
         val h = (6.dp + 2.dp * g).toPx()
         val y = center.y - h / 2
         val round = CornerRadius(h / 2)
@@ -3628,8 +2599,9 @@ private fun ProgressLine(position: Long, duration: Long, playing: Boolean, reduc
         drawCircle(accent, r, Offset(played.coerceIn(r, size.width - r), center.y))
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        val times = MonoSmall
-        val timeColour = MaterialTheme.colorScheme.onSurface
+        // Soft's times are small DM Sans in the muted colour; the others use DM Mono.
+        val times = if (soft) TextStyle(fontSize = 11.sp, letterSpacing = .5.sp) else MonoSmall
+        val timeColour = if (soft) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
         Text(clock(seconds * 1000), style = times, color = timeColour)
         if (badge != null) Text(badge, style = MonoSmall, fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
             modifier = Modifier.padding(horizontal = 8.dp).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
@@ -3671,8 +2643,9 @@ private fun SettingsTabs(selected: Int, reduced: Boolean, onSelect: (Int) -> Uni
 
 @Composable
 private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccent: (AccentChoice) -> Unit, onLocal: () -> Unit,
-    onChooseMasters: () -> Unit, onClearMasters: () -> Unit, onClearHistory: () -> Unit,
+    onChooseMasters: () -> Unit, onImportFolder: () -> Unit, onExportDownloads: () -> Unit, onClearMasters: () -> Unit, onClearHistory: () -> Unit,
     onConnect: () -> Unit, onWebSignIn: () -> Unit, onDisconnect: () -> Unit, onCancelConnect: () -> Unit,
+    onGoogleSignIn: () -> Unit, onGoogleSignOut: () -> Unit, onCancelGoogle: () -> Unit,
     onCheckUpdates: () -> Unit, onDownloadUpdate: () -> Unit, onInstallUpdate: () -> Unit,
     onAutoplay: (Boolean) -> Unit, onTrackHistory: (Boolean) -> Unit,
     onConnectSource: (MusicProvider, SourceProtocol, String, String) -> Unit, onRemoveSource: (String) -> Unit,
@@ -3680,25 +2653,17 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
     onConnectApple: () -> Unit, onNativeApple: () -> Unit, onDisconnectApple: () -> Unit, onCancelApple: () -> Unit,
     onDeveloperOptions: (Boolean) -> Unit,
     onRecommendationEngine: (labs.rtensor.music.recommendations.RecommendationEngine) -> Unit,
-    onConnectSpotify: () -> Unit, onDisconnectSpotify: () -> Unit,
-    onSmartDownloads: (Boolean) -> Unit,
-    onSmartDownloadsRange: (Int) -> Unit,
-    onSwitchYouTubeAccount: (String) -> Unit = {}, onRemoveYouTubeAccount: (String) -> Unit = {},
-    onRenameYouTubeAccount: (String, String) -> Unit = { _, _ -> }, onDefaultYouTubeAccount: (String) -> Unit = {},
-    onSwitchSpotifyAccount: (String) -> Unit = {}, onRemoveSpotifyAccount: (String) -> Unit = {},
-    onRenameSpotifyAccount: (String, String) -> Unit = { _, _ -> }, onDefaultSpotifyAccount: (String) -> Unit = {}) {
+    onConnectSpotify: () -> Unit, onDisconnectSpotify: () -> Unit) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
-    var showLicences by rememberSaveable { mutableStateOf(false) }
     var showChangelog by rememberSaveable { mutableStateOf(false) }
     var showSources by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    val notices = remember { context.resources.openRawResource(R.raw.third_party_notices).bufferedReader().use { it.readText() } }
     val scroll = rememberScrollState()
     val scheme = MaterialTheme.colorScheme
     var showImport by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // The Listening room names the page once, in the header; Apple and Classic keep their headline.
+        // The Listening room names the page once, in the header; Classic and Soft keep their headline.
         if (!LocalLook.current.room) PageTitle("Settings")
 
         SettingsTabs(tab, state.reducedMotion) { tab = it }
@@ -3707,14 +2672,11 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
             else {
                 val dir = if (targetState > initialState) 1 else -1
                 (fadeIn(tween(EnterMs, 60)) + slideInHorizontally(tween(EnterMs, easing = EmphasizedDecelerate)) { it / 8 * dir }) togetherWith
-                    (fadeOut(tween(TickMs)) + slideOutHorizontally(tween(QuickMs, easing = EmphasizedAccelerate)) { -it / 10 * dir })
+                    (fadeOut(tween(100)) + slideOutHorizontally(tween(QuickMs, easing = EmphasizedAccelerate)) { -it / 10 * dir })
             }.using(SizeTransform(clip = false))
         }) { t -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (t == 0) {
-        AccountCard(state, onConnect, onWebSignIn, onDisconnect, onCancelConnect,
-            onSwitchYouTubeAccount, onRemoveYouTubeAccount, onRenameYouTubeAccount, onDefaultYouTubeAccount,
-            onConnectSpotify, onDisconnectSpotify, onSwitchSpotifyAccount, onRemoveSpotifyAccount,
-            onRenameSpotifyAccount, onDefaultSpotifyAccount)
+        AccountCard(state, onGoogleSignIn, onGoogleSignOut, onCancelGoogle, onConnect, onWebSignIn, onDisconnect, onCancelConnect)
 
         }
         if (t == 1) {
@@ -3723,25 +2685,20 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
                 Text("Recommendation source", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Text("Choose who recommends your next songs. Audio uses your existing playback sources.", fontSize = 12.sp, color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     labs.rtensor.music.recommendations.RecommendationEngine.entries.forEach { engine ->
                         FilterChip(selected = state.recommendationEngine == engine, onClick = {
                             if (engine == labs.rtensor.music.recommendations.RecommendationEngine.SPOTIFY && !state.spotifyAccount.connected) onConnectSpotify()
                             else onRecommendationEngine(engine)
-                        }, label = { Text(engine.label, maxLines = 1) }, modifier = Modifier.semantics { contentDescription = "${engine.label} recommendations" })
+                        }, label = { Text(engine.label) }, modifier = Modifier.semantics { contentDescription = "${engine.label} recommendations" })
                     }
                 }
                 if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.SPOTIFY) Text("Spotify discovery is experimental.", fontSize = 12.sp, color = scheme.onSurfaceVariant)
-                if (state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO) Text("YouTube videos discovery is experimental. Turn video off in the player to keep playback audio-only.", fontSize = 12.sp, color = scheme.onSurfaceVariant)
                 if (state.spotifyAccount.connecting) Text("Connecting Spotify…", fontSize = 12.sp, color = scheme.onSurfaceVariant)
-                if (state.spotifyAccount.connected) {
-                    CardDivider()
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Spotify · ${state.spotifyAccount.name}", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        OutlinedButton(onClick = onDisconnectSpotify, shape = ButtonShape) { Text("Disconnect", fontSize = 12.sp) }
-                    }
+                if (state.spotifyAccount.connected) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Spotify · ${state.spotifyAccount.name}", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onDisconnectSpotify) { Text("Disconnect Spotify", fontSize = 12.sp) }
                 }
                 state.spotifyAccount.error?.let { Text(it, fontSize = 12.sp, color = scheme.onSurfaceVariant) }
             }
@@ -3766,23 +2723,17 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
             if (showSources) PlaybackSourcesEditor(state, { showSources = false }, onConnectSource, onRemoveSource,
                 onConnectTidal, onDisconnectTidal, onCancelTidal, onConnectApple, onNativeApple, onDisconnectApple, onCancelApple)
             CardDivider()
-            SettingItem("Import audio", if (state.mastersBusy) state.mastersSummary else "Stereo, lossless and Atmos files", Icons.Outlined.Add, onClick = { showImport = true })
+            SettingItem("Import audio", if (state.mastersBusy) state.mastersSummary else "Songs, folders, lossless and Atmos files", Icons.Outlined.Add, onClick = { showImport = true })
             state.importMessage?.let { Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(start = 66.dp, end = 16.dp, bottom = 12.dp)) }
+            CardDivider()
+            SettingItem("Export downloads", if (state.downloads.isEmpty()) "Download songs first, then copy them to a folder" else "Copy ${state.downloads.size} downloaded ${if (state.downloads.size == 1) "song" else "songs"} to a folder", Icons.Outlined.Add, onClick = onExportDownloads)
+            state.exportMessage?.let { Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(start = 66.dp, end = 16.dp, bottom = 12.dp)) }
         }
 
         }
         if (t == 3) {
         SettingsCard {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text("Look", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                Text(when (state.look) {
-                    LookChoice.CLASSIC -> "Square controls, monospace labels and Signal orange."
-                    LookChoice.ROOM -> "Dark first, with your speakers lit in the colour of what is playing."
-                    LookChoice.SOFT -> "Warm paper and ink with raspberry accents."
-                    LookChoice.HUM -> "Deep-black night, paper day, one hot red accent."
-                },
-                    fontSize = 12.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
-                Spacer(Modifier.height(18.dp))
                 Text("Theme", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(10.dp))
                 ThemeSelector(state.theme, state.reducedMotion, onTheme)
@@ -3794,8 +2745,7 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
                         else "Soft always uses its raspberry. Choose Listening room to pick an accent colour or take it from the cover.",
                         fontSize = 12.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 } else {
-                    val fallback = "Berry"
-                    Text(if (state.accent == AccentChoice.COVER) "Taken from the artwork of the song that is playing. $fallback is used when there is none."
+                    Text(if (state.accent == AccentChoice.COVER) "Taken from the artwork of the song that is playing. Berry is used when there is none."
                         else "The one strong colour on Play, highlights and the dock.",
                         fontSize = 12.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
                     AccentSelector(state.accent, onAccent)
@@ -3825,24 +2775,35 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
         }
         if (t == 5) {
         SettingsCard {
-            SettingItem("Music ${BuildConfig.VERSION_NAME}", "Preview channel · GitHub Releases", Icons.Outlined.Refresh)
-            Column(Modifier.padding(start = 66.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingItem("Hum ${BuildConfig.VERSION_NAME}", "By RTensorLabs · preview channel on GitHub Releases", Icons.Outlined.Refresh)
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (state.update.message.isNotBlank()) Text(state.update.message, fontSize = 13.sp, lineHeight = 19.sp, color = scheme.onSurfaceVariant)
+                // What the new version changes, shown before the download or install so the update is an informed one.
+                state.update.release?.let { found ->
+                    val notes = remember(found) { parseReleaseNotes(found.version, found.notes) }
+                    if (notes != null) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant.copy(alpha = 0.4f)).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("What’s new in ${found.version}", Modifier.semantics { heading() }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
+                        ReleaseNotes(notes, showTitle = false)
+                    }
+                }
                 if (state.update.downloading) {
                     val progress by animateFloatAsState(state.update.progress / 100f, tween(if (state.reducedMotion) 0 else EnterMs), label = "update progress")
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), strokeCap = StrokeCap.Round)
                     Text("${state.update.progress}%", fontSize = 13.sp, color = scheme.onSurfaceVariant)
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onCheckUpdates, enabled = !state.update.checking && !state.update.downloading, shape = ButtonShape) { Text("Check updates", fontSize = 14.sp) }
-                    if (state.update.apkPath != null) Button(onClick = onInstallUpdate, shape = ButtonShape) { Text("Install update", fontSize = 14.sp) }
-                    else if (state.update.release != null) Button(onClick = onDownloadUpdate, enabled = !state.update.downloading && !state.update.checking, shape = ButtonShape) { Text("Download", fontSize = 14.sp) }
+                // Both buttons share the row evenly, the same height, lined up with the card's other rows.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = onCheckUpdates, enabled = !state.update.checking && !state.update.downloading, shape = ButtonShape,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Check updates", fontSize = 14.sp, maxLines = 1) }
+                    if (state.update.apkPath != null) Button(onClick = onInstallUpdate, shape = ButtonShape,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Install update", fontSize = 14.sp, maxLines = 1) }
+                    else if (state.update.release != null) Button(onClick = onDownloadUpdate, enabled = !state.update.downloading && !state.update.checking, shape = ButtonShape,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Download", fontSize = 14.sp, maxLines = 1) }
                 }
             }
             CardDivider()
             SettingItem("What’s new", "Changes in each release", Icons.Outlined.Info, onClick = { showChangelog = true })
-            CardDivider()
-            SettingItem("Open-source licences", "Libraries and fonts used by Music", Icons.Outlined.Info, onClick = { showLicences = true })
             CardDivider()
             SettingItem("Developer options", "Channel monitor, and live speaker levels on Home and in the player", Glyph.ChannelMonitor,
                 onClick = { onDeveloperOptions(!state.developerOptions) }) {
@@ -3860,10 +2821,12 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
         title = { Text("Import audio") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Choose audio from your device.")
-                Button(onClick = { showImport = false; onLocal() }, modifier = Modifier.fillMaxWidth(), shape = ButtonShape) { Text("Choose file") }
+                Text("Add songs from your device to Saved. Pick one or many files, or a whole folder with its subfolders. Run it again to add more folders.")
+                Button(onClick = { showImport = false; onLocal() }, modifier = Modifier.fillMaxWidth(), shape = ButtonShape) { Text("Choose files") }
+                Button(onClick = { showImport = false; onImportFolder() }, modifier = Modifier.fillMaxWidth(), shape = ButtonShape) { Text("Add a folder of songs") }
+                Text("Lossless and Atmos: pick the folder that holds your masters and matching songs will play from it.", fontSize = 13.sp, color = scheme.onSurfaceVariant)
                 OutlinedButton(onClick = { showImport = false; onChooseMasters() }, enabled = !state.mastersBusy,
-                    modifier = Modifier.fillMaxWidth(), shape = ButtonShape) { Text("Choose folder") }
+                    modifier = Modifier.fillMaxWidth(), shape = ButtonShape) { Text("Choose masters folder") }
                 if (state.mastersSummary.isNotBlank()) {
                     Text(state.mastersSummary, fontSize = 13.sp, color = scheme.onSurfaceVariant)
                     if (!state.mastersBusy) {
@@ -3884,144 +2847,78 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
         confirmButton = { TextButton(onClick = { onClearHistory(); confirmClear = false }) { Text("Clear history") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Keep history") } },
     )
-    if (showLicences) AlertDialog(
-        onDismissRequest = { showLicences = false },
-        title = { Text("Open-source licences") },
-        text = {
-            val fullNotices = remember(notices) {
-                if (!BuildConfig.APPLE_RUNTIME_INCLUDED) notices else notices + "\n\nApple runtime acknowledgements\n\n" +
-                    android.text.Html.fromHtml(context.assets.open("apple-runtime/acknowledgements.html").bufferedReader().use { it.readText() }, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
-            }
-            Text(fullNotices, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()))
-        },
-        confirmButton = { TextButton(onClick = { showLicences = false }) { Text("Close") } },
-    )
     if (showChangelog) ChangelogDialog(onDismiss = { showChangelog = false })
 }
 
 /**
- * Account settings: YouTube Music and Spotify each keep several saved sign-ins. Every account can
- * be renamed, marked as the default for the next launch, and switched to without signing in again.
- * Google account selection (a separate identity flow that never granted a YouTube session) is gone.
+ * One account card for both sign-ins. Choosing a Google account immediately continues to
+ * YouTube Music with that email preselected, and signing out clears both together.
  */
 @Composable
-private fun AccountCard(state: MusicState,
-    onConnect: () -> Unit, onWebSignIn: () -> Unit, onDisconnect: () -> Unit, onCancelConnect: () -> Unit,
-    onSwitchYouTube: (String) -> Unit, onRemoveYouTube: (String) -> Unit,
-    onRenameYouTube: (String, String) -> Unit, onDefaultYouTube: (String) -> Unit,
-    onConnectSpotify: () -> Unit, onDisconnectSpotify: () -> Unit,
-    onSwitchSpotify: (String) -> Unit, onRemoveSpotify: (String) -> Unit,
-    onRenameSpotify: (String, String) -> Unit, onDefaultSpotify: (String) -> Unit) {
+private fun AccountCard(state: MusicState, onGoogleSignIn: () -> Unit, onGoogleSignOut: () -> Unit, onCancelGoogle: () -> Unit,
+    onConnect: () -> Unit, onWebSignIn: () -> Unit, onDisconnect: () -> Unit, onCancelConnect: () -> Unit) {
+    val google = state.googleProfile
     val youtube = state.account
-    val spotify = state.spotifyAccount
-    var renameProvider by remember { mutableStateOf("") }
-    var renameId by remember { mutableStateOf("") }
-    var renameValue by remember { mutableStateOf("") }
-    val openRename: (String, labs.rtensor.music.data.ProviderAccountSummary) -> Unit = { provider, account ->
-        renameProvider = provider; renameId = account.id; renameValue = account.label
-    }
+    val displayName = google?.name?.ifBlank { google.email } ?: youtube.name.takeIf { youtube.connected && it.isNotBlank() } ?: "Not signed in"
+    val detail = google?.email ?: if (youtube.connected) "YouTube Music account" else "Choose an account, then connect YouTube Music."
     SettingsCard {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text("YouTube Music", fontSize = 17.sp, fontWeight = FontWeight.Medium)
-            Text("Each account keeps its own recommendations, playlists and history sync.",
-                fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 3.dp, bottom = 6.dp))
-            if (youtube.accounts.isEmpty()) {
-                Text(if (youtube.connecting) "Finishing sign-in…" else "No YouTube account connected.",
-                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
-            } else youtube.accounts.forEach { account ->
-                AccountRow(account, active = account.id == youtube.activeId, busy = youtube.connecting,
-                    onSwitch = { onSwitchYouTube(account.id) },
-                    onDefault = { onDefaultYouTube(account.id) },
-                    onRename = { openRename("youtube", account) },
-                    onRemove = { onRemoveYouTube(account.id) })
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(top = 6.dp)) {
-                if (youtube.connecting) OutlinedButton(onClick = onCancelConnect, shape = ButtonShape) { Text("Cancel sign-in", fontSize = 14.sp) }
-                else {
-                    Button(onClick = onConnect, shape = ButtonShape) {
-                        Text(if (youtube.accounts.isEmpty()) "Connect YouTube" else "Add YouTube account", fontSize = 14.sp)
-                    }
-                    if (youtube.accounts.isEmpty()) TextButton(onClick = onWebSignIn) { Text("Sign in using browser", fontSize = 14.sp) }
-                }
-            }
-            youtube.error?.let { Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp)) }
-        }
-        CardDivider()
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text("Spotify", fontSize = 17.sp, fontWeight = FontWeight.Medium)
-            Text("Recommendations and account playlists use the selected Spotify account.",
-                fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 3.dp, bottom = 6.dp))
-            if (spotify.accounts.isEmpty()) {
-                Text(if (spotify.connecting) "Finishing sign-in…" else "No Spotify account connected.",
-                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
-            } else spotify.accounts.forEach { account ->
-                AccountRow(account, active = account.id == spotify.activeId, busy = spotify.connecting,
-                    onSwitch = { onSwitchSpotify(account.id) },
-                    onDefault = { onDefaultSpotify(account.id) },
-                    onRename = { openRename("spotify", account) },
-                    onRemove = { onRemoveSpotify(account.id) })
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(top = 6.dp)) {
-                Button(onClick = onConnectSpotify, shape = ButtonShape, enabled = !spotify.connecting) {
-                    Text(if (spotify.accounts.isEmpty()) "Connect Spotify" else "Add Spotify account", fontSize = 14.sp)
-                }
-                if (spotify.accounts.isNotEmpty()) TextButton(onClick = onDisconnectSpotify) { Text("Sign out current", fontSize = 14.sp) }
-            }
-            spotify.error?.let { Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp)) }
-        }
-    }
-    if (renameId.isNotBlank()) AlertDialog(
-        onDismissRequest = { renameId = "" },
-        title = { Text("Rename account") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Give this sign-in a name you recognise.", fontSize = 14.sp)
-                OutlinedTextField(value = renameValue, onValueChange = { renameValue = it.take(80) },
-                    singleLine = true, label = { Text("Account name") })
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val id = renameId; val value = renameValue
-                renameId = ""
-                if (id.isNotBlank()) {
-                    if (renameProvider == "spotify") onRenameSpotify(id, value) else onRenameYouTube(id, value)
-                }
-            }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = { renameId = "" }) { Text("Cancel") } })
-}
-
-@Composable
-private fun AccountRow(account: labs.rtensor.music.data.ProviderAccountSummary, active: Boolean, busy: Boolean,
-    onSwitch: () -> Unit, onDefault: () -> Unit, onRename: () -> Unit, onRemove: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).background(if (active) scheme.primary else scheme.surfaceVariant,
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).background(if (google != null || youtube.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                 if (LocalLook.current.classic) RectangleShape else CircleShape), contentAlignment = Alignment.Center) {
-                Text(account.label.trim().take(1).uppercase().ifBlank { "A" }, fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium, color = if (active) scheme.onPrimary else scheme.onSurfaceVariant)
+                if (google != null || youtube.connected) Text(displayName.trim().take(1).uppercase(), fontSize = 20.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onPrimary)
+                else Icon(Icons.Outlined.AccountCircle, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(account.label, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(buildString {
-                    append(if (active) "Signed in" else "Saved")
-                    if (account.default) append(" · Default")
-                    if (account.name.isNotBlank() && !account.name.equals(account.label, ignoreCase = true)) append(" · ${account.name}")
-                }, fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(displayName, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(detail, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-            if (!active) TextButton(onClick = onSwitch, enabled = !busy) { Text("Switch", fontSize = 13.sp) }
-            if (!account.default) TextButton(onClick = onDefault) { Text("Set default", fontSize = 13.sp) }
-            TextButton(onClick = onRename) { Text("Rename", fontSize = 13.sp) }
-            TextButton(onClick = onRemove) { Text("Remove", fontSize = 13.sp, color = scheme.error) }
+        CardDivider(start = 16.dp)
+        StatusLine("Google account", google != null, if (google != null) "Chosen on this device" else "Not chosen")
+        StatusLine("YouTube Music", youtube.connected, when {
+            youtube.connected -> "Connected" + youtube.name.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+            youtube.connecting -> "Finishing sign-in…"
+            else -> "Not connected"
+        })
+        AnimatedVisibility(state.googleBusy || youtube.connecting,
+            enter = if (state.reducedMotion) EnterTransition.None else expandVertically() + fadeIn(),
+            exit = if (state.reducedMotion) ExitTransition.None else shrinkVertically() + fadeOut()) {
+            LoadingLine(true, state.reducedMotion)
+        }
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            (state.googleError ?: youtube.error)?.let { Text(it, fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.primary) }
+            val wide = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            when {
+                state.googleBusy -> OutlinedButton(onClick = onCancelGoogle, modifier = wide, shape = ButtonShape) { Text("Cancel Google sign-in", fontSize = 15.sp) }
+                youtube.connecting -> {
+                    Text("Finish sign-in on YouTube’s page.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = onCancelConnect, modifier = wide, shape = ButtonShape) { Text("Cancel sign-in", fontSize = 15.sp) }
+                }
+                google == null && !youtube.connected -> {
+                    Button(onClick = onGoogleSignIn, modifier = wide, shape = ButtonShape) { Text("Sign in with Google", fontSize = 15.sp) }
+                    Text("Choose a Gmail account on this phone to connect YouTube Music. Google may ask you to confirm sign-in.",
+                        fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = onWebSignIn) { Text("Sign in using browser", fontSize = 15.sp) }
+                }
+                google != null && !youtube.connected -> {
+                    Button(onClick = onConnect, modifier = wide, shape = ButtonShape) { Text("Connect YouTube Music", fontSize = 15.sp) }
+                    Text("Finishes syncing ${google.email}. You’ll return here automatically.", fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow {
+                        TextButton(onClick = onGoogleSignIn) { Text("Change Google account", fontSize = 15.sp) }
+                        TextButton(onClick = onGoogleSignOut) { Text("Sign out", fontSize = 15.sp) }
+                    }
+                }
+                else -> {
+                    OutlinedButton(onClick = if (google != null) onGoogleSignIn else onConnect, modifier = wide, shape = ButtonShape) {
+                        Text(if (google != null) "Change Google account" else "Change account", fontSize = 15.sp)
+                    }
+                    FlowRow {
+                        TextButton(onClick = if (google != null) onGoogleSignOut else onDisconnect) { Text("Sign out", fontSize = 15.sp) }
+                        if (google == null) TextButton(onClick = onGoogleSignIn) { Text("Link Google account", fontSize = 15.sp) }
+                    }
+                }
+            }
         }
     }
 }
@@ -4044,13 +2941,6 @@ private fun StatusLine(label: String, ok: Boolean, detail: String) {
 @Composable
 private fun ThemeSelector(theme: String, reduced: Boolean, onTheme: (String) -> Unit) =
     SlidingSelector(listOf("system" to "Device", "light" to "Light", "dark" to "Dark"), theme, reduced, { "$it theme" }, Role.Tab, onTheme)
-
-/** Listening room, as radio options on the same sliding control as Theme. */
-@Composable
-private fun LookSelector(look: LookChoice, reduced: Boolean, onLook: (LookChoice) -> Unit) =
-    SlidingSelector(LookChoice.entries.map { it.wire to it.label }, look.wire, reduced, { "$it look" }, Role.RadioButton) { wire ->
-        onLook(LookChoice.parse(wire))
-    }
 
 @Composable
 private fun SlidingSelector(options: List<Pair<String, String>>, chosen: String, reduced: Boolean, describe: (String) -> String,
@@ -4138,24 +3028,18 @@ private fun AccentSelector(selected: AccentChoice, onAccent: (AccentChoice) -> U
 /** Sits close to its own card and far from the one above (proximity groups them). */
 @Composable
 private fun SettingsGroupHeader(section: SettingsSection, modifier: Modifier = Modifier) {
-    val look = LocalLook.current
     Row(modifier.padding(top = 18.dp, start = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (look.room) {
-            Icon(section.icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(8.dp))
-            PosterText(section.label, SectionStyle.copy(fontSize = 18.sp, lineHeight = 20.sp), color = MaterialTheme.colorScheme.onBackground)
-        } else {
-            // Apple's grouped-table header: a quiet, uppercase label with no icon.
-            Text(section.label.uppercase(Locale.ROOT), fontFamily = font, fontSize = 12.sp, lineHeight = 16.sp,
-                fontWeight = FontWeight.Medium, letterSpacing = .5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Icon(section.icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(8.dp))
+        if (!LocalLook.current.room) Text(section.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .2.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else PosterText(section.label, SectionStyle.copy(fontSize = 18.sp, lineHeight = 20.sp), color = MaterialTheme.colorScheme.onBackground)
     }
 }
 
 @Composable
 private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     val look = LocalLook.current
-    // Classic: a hairline-bordered square card. Apple and the Listening room: a rounded grouped surface.
+    // Classic: a hairline-bordered square card. Listening room: a rounded panel.
     Surface(shape = look.card, color = look.cardFill, contentColor = MaterialTheme.colorScheme.onSurface,
         border = if (look.room) null else BorderStroke(.5.dp, MaterialTheme.colorScheme.outline), modifier = Modifier.fillMaxWidth()) {
         // Critically damped: the card grows to fit an opened editor without overshooting.
@@ -4171,10 +3055,9 @@ private fun CardDivider(start: Dp = 66.dp) {
 /** A 56dp-minimum list row. [expanded] turns the chevron to show an inline panel is open. */
 @Composable
 private fun SettingItem(title: String, detail: String? = null, icon: ImageVector? = null, onClick: (() -> Unit)? = null,
-    expanded: Boolean? = null, slim: Boolean = false, trailing: (@Composable () -> Unit)? = null) {
+    expanded: Boolean? = null, trailing: (@Composable () -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .heightIn(min = if (slim) 44.dp else 56.dp).padding(horizontal = 16.dp, vertical = if (slim) 4.dp else 10.dp),
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { IconTile(icon); Spacer(Modifier.width(14.dp)) }
@@ -4193,6 +3076,13 @@ private fun SettingItem(title: String, detail: String? = null, icon: ImageVector
 @Composable
 private fun IconTile(icon: ImageVector) {
     val accent = LocalAccent.current
+    if (LocalLook.current.soft) {
+        // Soft: a pink tile with a raspberry icon.
+        Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+        return
+    }
     Box(Modifier.size(36.dp).background(accent.accent, LocalLook.current.tile), contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(19.dp), tint = accent.onAccent)
     }
@@ -4267,7 +3157,7 @@ private fun MiniPlayer(state: MusicState, onOpen: () -> Unit, onToggle: () -> Un
                     val forward = targetState.second >= initialState.second
                     if (reduced) (EnterTransition.None togetherWith ExitTransition.None).using(null)
                     else ((fadeIn(tween(SwapMs, 40)) + slideInVertically(tween(240, easing = EmphasizedDecelerate)) { if (forward) it / 2 else -it / 2 }) togetherWith
-                        (fadeOut(tween(TickMs)) + slideOutVertically(tween(160, easing = EmphasizedAccelerate)) { if (forward) -it / 3 else it / 3 })).using(SizeTransform(clip = true))
+                        (fadeOut(tween(100)) + slideOutVertically(tween(160, easing = EmphasizedAccelerate)) { if (forward) -it / 3 else it / 3 })).using(SizeTransform(clip = true))
                 },
             ) { (shown, _) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -4339,7 +3229,7 @@ internal fun Modifier.pressable(enabled: Boolean = true, onClick: () -> Unit): M
 internal fun TrackRow(track: Track, saved: Boolean, current: Boolean, onPlay: () -> Unit, onSave: (() -> Unit)?, modifier: Modifier = Modifier, target: SongMenuTarget = SongMenuTarget(track), singleLine: Boolean = false) {
     Column(modifier) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = .5.dp)
-        Row(Modifier.fillMaxWidth().padding(vertical = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).clip(LocalLook.current.art).songClickable(track, target, onPlay).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Artwork(track, Modifier.size(48.dp).clip(LocalLook.current.art), size = 48.dp)
                 Spacer(Modifier.width(12.dp))
@@ -4410,22 +3300,16 @@ private fun LabelledControl(label: String, image: ImageVector, onClick: () -> Un
     ) { Icon(image, null, Modifier.size(24.dp), tint = tint) }
 }
 
-/** Hum Home's rhythm: one gap above every section, two dp from title to caption, twelve below it. */
-private val HomeGap = 16.dp
-private val HomeCaptionTop = 2.dp
-private val HomeCaptionBottom = 12.dp
-
-/** Sectioned vertical rhythm for the Hum Home page. */
-private val HumSectionStart = Modifier.padding(top = HomeGap)
-
-/** Apple-style caption spacer used under section titles on the Hum Home page. */
-private val HomeCaptionModifier = Modifier.padding(top = HomeCaptionTop, bottom = HomeCaptionBottom)
-
-/** A page's headline: Classic's full-stop display line over a rule, an Apple large title, or a poster title. */
+/** A page's headline: Classic's full-stop display line over a rule, or a Listening room poster title. */
 @Composable
 private fun PageTitle(text: String) {
     val look = LocalLook.current
-    if (look.classic) Column(Modifier.fillMaxWidth().signalRule(bottom = true).padding(top = 8.dp, bottom = 16.dp)) {
+    if (look.soft) {
+        // Soft's headline, as in 0.3.31: medium DM Sans with a raspberry full stop. It reads as written.
+        val title = buildAnnotatedString { append(text); withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append('.') } }
+        Text(title, Modifier.clearAndSetSemantics { this.text = AnnotatedString(text); heading() }, fontFamily = SoftFont, fontSize = 30.sp,
+            lineHeight = 34.sp, fontWeight = FontWeight.Medium, letterSpacing = (-1.2).sp)
+    } else if (look.classic) Column(Modifier.fillMaxWidth().signalRule(bottom = true).padding(top = 8.dp, bottom = 16.dp)) {
         Text(look.headline(text), style = DisplayStyle, fontSize = 44.sp, lineHeight = 40.sp, letterSpacing = (-.02).em, modifier = Modifier.semantics { heading() })
     } else Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp)) {
         PosterText(text, PosterStyle.copy(fontSize = 36.sp, lineHeight = 34.sp), heading = true)
@@ -4437,14 +3321,16 @@ private val SectionStyle = PosterStyle.copy(fontSize = 24.sp, lineHeight = 25.sp
 
 @Composable
 private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    if (LocalLook.current.classic) Text(text, style = DisplayStyle, fontSize = 24.sp, lineHeight = 26.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = modifier)
+    if (LocalLook.current.soft) Text(text, modifier.semantics { heading() }, fontSize = 22.sp, fontWeight = FontWeight.Medium, letterSpacing = (-.6).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    else if (LocalLook.current.classic) Text(text, style = DisplayStyle, fontSize = 24.sp, lineHeight = 26.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = modifier)
     else PosterText(text, SectionStyle, modifier, maxLines = 2)
 }
 
-/** A big display line inside a section: as written in Classic, system bold in Apple, poster capitals otherwise. */
+/** A big display line inside a section: as written in Classic, in poster capitals otherwise. */
 @Composable
 private fun Headline(text: String, size: androidx.compose.ui.unit.TextUnit, height: androidx.compose.ui.unit.TextUnit, maxLines: Int = Int.MAX_VALUE) {
-    if (LocalLook.current.classic) Text(text, style = DisplayStyle, fontSize = size, lineHeight = height, maxLines = maxLines)
+    if (LocalLook.current.soft) Text(text, fontFamily = SoftFont, fontWeight = FontWeight.Medium, fontSize = 27.sp, lineHeight = 31.sp, letterSpacing = (-1).sp, maxLines = maxLines)
+    else if (LocalLook.current.classic) Text(text, style = DisplayStyle, fontSize = size, lineHeight = height, maxLines = maxLines)
     else PosterText(text, PosterStyle.copy(fontSize = size, lineHeight = height), maxLines = maxLines)
 }
 
@@ -4464,7 +3350,9 @@ private fun PosterText(text: String, style: TextStyle, modifier: Modifier = Modi
 
 @Composable
 private fun Caption(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MonoSmall, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
+    // Soft's caption is small spaced DM Sans; the others use DM Mono.
+    if (LocalLook.current.soft) Text(text, fontSize = 10.sp, lineHeight = 14.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
+    else Text(text, style = MonoSmall, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 }
 
 @Composable
@@ -4481,12 +3369,12 @@ private fun ErrorBanner(message: String, onDismiss: () -> Unit, onRetry: () -> U
     val context = LocalContext.current
     val look = LocalLook.current
     val scheme = MaterialTheme.colorScheme
-    // An error must not look like Play: a quiet grouped card with a warning icon in the
-    // accent, ordinary text, and TalkBack announces it when it appears.
-    val fill = look.panel
+    // An error must not look like Play: a quiet panel (Soft keeps its pink container) with a
+    // warning icon in the accent, ordinary text, and TalkBack announces it when it appears.
+    val fill = if (look.soft) scheme.secondaryContainer else look.panel
     val mark = markOn(LocalAccent.current.accent, fill, scheme.onSurface)
     val headline = friendlyError(message)
-    Surface(color = fill, contentColor = scheme.onSurface, shape = look.card,
+    Surface(color = fill, contentColor = scheme.onSurface, shape = if (look.soft) RoundedCornerShape(14.dp) else look.card,
         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 12.dp)) {
             Icon(Icons.Outlined.Warning, "Error", Modifier.padding(top = 1.dp, end = 10.dp).size(20.dp), tint = mark)
@@ -4494,10 +3382,10 @@ private fun ErrorBanner(message: String, onDismiss: () -> Unit, onRetry: () -> U
                 if (headline != null) Text(headline, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
                 Text(message, fontSize = if (headline != null) 12.sp else 14.sp, lineHeight = if (headline != null) 17.sp else 20.sp,
                     color = if (headline != null) scheme.onSurfaceVariant else scheme.onSurface)
-                val ink = ButtonDefaults.textButtonColors(contentColor = scheme.onSurface)
+                val ink = ButtonDefaults.textButtonColors(contentColor = if (look.soft) scheme.primary else scheme.onSurface)
                 FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.End) {
                     if (diagnostic.isNotBlank()) TextButton(onClick = {
-                        (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Playback details", "Music ${BuildConfig.VERSION_NAME} · $videoId\n$diagnostic"))
+                        (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Playback details", "Hum ${BuildConfig.VERSION_NAME} · $videoId\n$diagnostic"))
                     }, shape = ButtonShape, colors = ink) { Text("Copy details", fontSize = 13.sp) }
                     TextButton(onClick = onDismiss, shape = ButtonShape, colors = ink) { Text("Dismiss", fontSize = 13.sp) }
                     TextButton(onClick = onRetry, shape = ButtonShape, colors = ink) { Text("Retry", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
@@ -4527,5 +3415,3 @@ private fun clock(ms: Long): String {
     return if (seconds >= 3600) String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
     else String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
 }
-
-

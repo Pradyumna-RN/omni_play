@@ -19,7 +19,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import labs.rtensor.music.data.Master
-import labs.rtensor.music.data.ResolvedAudio
 import labs.rtensor.music.data.Source
 import labs.rtensor.music.data.Track
 import labs.rtensor.music.sources.PlaybackSources
@@ -35,37 +34,21 @@ class ProviderMediaSourceFactory(private val fallback: MediaSource.Factory, priv
     /** A song saved on this device plays from its file, uncached and without any network. */
     private val offline: (Track) -> android.net.Uri? = { null },
     private val local: MediaSource.Factory = fallback,
-    /** True when the picture needs the adaptive pair: above 720p only split streams exist. */
-    private val hd: (Track) -> Boolean = { false },
-    /** Height ceiling for the pair, 0 asks for the best up to 1080. */
-    private val maxHd: () -> Int = { 0 },
-    private val resolveHd: suspend (Track, Int) -> labs.rtensor.music.data.YouTubeSource.VideoPair =
-        { _, _ -> throw IOException("HD video is unavailable in this build.") },
-    /** Builds the playable merged source from the resolved video-only and audio-only streams. */
-    private val mergeHd: (MediaItem, ResolvedAudio, ResolvedAudio) -> MediaSource =
-        { _, _, _ -> throw IOException("HD video is unavailable in this build.") },
-    /** Kept last so existing trailing-lambda call sites keep binding to it. */
     private val resolveCatalogue: suspend (Track) -> Track = { throw IOException("Spotify matching is unavailable in this build.") }) : MediaSource.Factory by fallback {
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         val track = runCatching { mediaItem.mediaMetadata.extras?.getString("catalogue_track")?.let { Track.fromJson(JSONObject(it)) } }.getOrNull()
         if (track != null && track.source == Source.YOUTUBE) offline(track)?.let { file ->
             return local.createMediaSource(mediaItem.buildUpon().setUri(file).setMimeType(null).setCustomCacheKey(null).build())
         }
-        if (track == null || track.source != Source.YOUTUBE ||
-            (!sources.enabled && !labs.rtensor.music.spotify.SpotifyTrackMatcher.pending(track) && !hd(track))) return fallback.createMediaSource(mediaItem)
-        return ProviderMediaSource(mediaItem, track, fallback, remote, sources, resolveCatalogue, hd, maxHd, resolveHd, mergeHd)
+        if (track == null || track.source != Source.YOUTUBE || (!sources.enabled && !labs.rtensor.music.spotify.SpotifyTrackMatcher.pending(track))) return fallback.createMediaSource(mediaItem)
+        return ProviderMediaSource(mediaItem, track, fallback, remote, sources, resolveCatalogue)
     }
 }
 
 @UnstableApi
 private class ProviderMediaSource(private var item: MediaItem, private val track: Track,
     private val fallback: MediaSource.Factory, private val remote: MediaSource.Factory,
-    private val sources: PlaybackSources, private val resolveCatalogue: suspend (Track) -> Track,
-    private val hd: (Track) -> Boolean = { false }, private val maxHd: () -> Int = { 0 },
-    private val resolveHd: suspend (Track, Int) -> labs.rtensor.music.data.YouTubeSource.VideoPair =
-        { _, _ -> throw IOException("HD video is unavailable in this build.") },
-    private val mergeHd: (MediaItem, ResolvedAudio, ResolvedAudio) -> MediaSource =
-        { _, _, _ -> throw IOException("HD video is unavailable in this build.") }) : CompositeMediaSource<Unit>() {
+    private val sources: PlaybackSources, private val resolveCatalogue: suspend (Track) -> Track) : CompositeMediaSource<Unit>() {
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var child: MediaSource? = null
     private var job: Job? = null
@@ -90,15 +73,6 @@ private class ProviderMediaSource(private var item: MediaItem, private val track
                 // Provider/local matches do not need a YouTube search. Otherwise resolve just
                 // the requested Spotify recording, not the rest of its playlist.
                 val matched = if (selected == null && local == null && labs.rtensor.music.spotify.SpotifyTrackMatcher.pending(track)) resolveCatalogue(track) else track
-                // Above 720p the picture only exists as two adaptive streams. Resolve the pair
-                // here, off the main thread, and fall back to the muxed path if it fails.
-                val pair = if (selected == null && local == null && hd(track)) {
-                    val hd = runCatching { resolveHd(track, maxHd()) }
-                    hd.exceptionOrNull()?.let { error ->
-                        android.util.Log.w("HUM_HD", "HD video pair unavailable for ${track.url}; falling back to muxed transport", error)
-                    }
-                    hd.getOrNull()
-                } else null
                 handler.post {
                     if (released || generation != activeGeneration) return@post
                     try {
@@ -116,12 +90,8 @@ private class ProviderMediaSource(private var item: MediaItem, private val track
                             .setStreamKeys(selected.streamKeys)
                             .setCustomCacheKey(if (selected.transportMime in setOf("application/dash+xml", "application/x-mpegURL")) null else "$key:${selected.cacheKey}")
                             .build()
-                        child = when {
-                            selected != null -> selected.appleAsset?.let { labs.rtensor.music.apple.AppleMediaSource.create(physical, it) }
-                                ?: remote.createMediaSource(physical)
-                            pair != null -> mergeHd(baseItem, pair.video, pair.audio)
-                            else -> fallback.createMediaSource(physical)
-                        }
+                        child = selected?.appleAsset?.let { labs.rtensor.music.apple.AppleMediaSource.create(physical, it) }
+                            ?: (if (selected == null) fallback else remote).createMediaSource(physical)
                         prepareChildSource(Unit, checkNotNull(child))
                     } catch (e: Exception) { failure = IOException("The connected source could not be prepared.", e) }
                 }
@@ -133,17 +103,13 @@ private class ProviderMediaSource(private var item: MediaItem, private val track
 
     /** A metadata-only edit (an artist found later) must not rebuild the playing source:
      * that restarts the song from zero and resolves its audio again. A changed URI, cache
-     * key, local file, source attempt or audio/video revision still recreates the child,
-     * as recovery and the picture toggle rely on: an audio-only child has no video track,
-     * so keeping it would leave the surface black. */
+     * key, local file or source attempt still recreates the child, as recovery relies on. */
     override fun canUpdateMediaItem(mediaItem: MediaItem): Boolean {
         val config = mediaItem.localConfiguration ?: return false
         val attempt = { m: MediaItem -> m.mediaMetadata.extras?.getInt("source_attempt") ?: 0 }
         val master = { m: MediaItem -> m.mediaMetadata.extras?.getString("local_master") }
-        val revision = { m: MediaItem -> m.mediaMetadata.extras?.getInt("video_rev") ?: 0 }
         return (config == item.localConfiguration || config == displayItem.localConfiguration) &&
-            attempt(mediaItem) == attempt(item) && master(mediaItem) == master(item) &&
-            revision(mediaItem) == revision(item)
+            attempt(mediaItem) == attempt(item) && master(mediaItem) == master(item)
     }
 
     override fun updateMediaItem(mediaItem: MediaItem) {

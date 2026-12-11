@@ -6,9 +6,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import java.io.EOFException
 
-/** GVS uses bounded query ranges, including on the first request and after seeks.
- *  4 MiB chunks keep a 1080p stream ahead of the buffer without queueing one
- *  HTTP round trip per mebibyte; the 1 MiB size was tuned for audio-sized files. */
+/** GVS audio uses bounded query ranges, including on the first request and after seeks. */
 @UnstableApi
 internal class GoogleVideoDataSource(private val upstream: DataSource, private val chunkSize: Long = CHUNK_SIZE) : DataSource by upstream {
     private var original: DataSpec? = null
@@ -54,5 +52,5 @@ internal class GoogleVideoDataSource(private val upstream: DataSource, private v
         try { upstream.close() }
         finally { original = null; chunked = false; opened = false; remaining = 0 }
     }
-    companion object { const val CHUNK_SIZE = 4L * 1024 * 1024 }
+    companion object { const val CHUNK_SIZE = 1_048_576L }
 }

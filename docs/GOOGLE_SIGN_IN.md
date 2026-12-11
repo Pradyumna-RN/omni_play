@@ -43,22 +43,8 @@ account-provider request. This native handoff needs real-device validation.
    the permissions those features need, separately from basic Google identity.
 
 The registered public clients are in `app/src/main/res/values/google_oauth.xml`:
-- Android (old release key): `526624069759-obhnitrtm5scip7j2eutbm5aufrq916e.apps.googleusercontent.com`
-- Android (Hum release key): `526624069759-h9jjgkl0rdscuan8hg0vt5r44o45dhr2.apps.googleusercontent.com`
+- Android: `526624069759-obhnitrtm5scip7j2eutbm5aufrq916e.apps.googleusercontent.com`
 - Web/audience: `526624069759-l806dmep3tq1mkmbo0d08ga6l188ir69.apps.googleusercontent.com`
-
-Credential Manager checks the certificate that signed the installed APK against the
-Android client registered for `labs.rtensor.music`. Release builds made on a machine
-without `~/.hum-signing/signing.properties` fall back to the debug key below. That
-key must also be registered for Sign in with Google to work:
-
-- Debug keystore SHA-1: `16:71:07:00:58:4A:42:15:93:FE:CF:88:62:70:94:0A:40:61:FA:00`
-
-A missing or mismatched SHA-1 is surfaced by Credential Manager as
-`GetCredentialCancellationException` ("activity is cancelled by the user"), not as a
-clear registration error. If the chooser closes immediately every time, compare the
-installed APK's signer with the clients above and register the missing SHA-1 (or
-build with the Hum release key).
 
 v0.3.3 implements native device account selection using AndroidX Credential Manager
 1.6.0 and Google's ID library 1.1.1. The latter is pinned for Kotlin2.1 compatibility.

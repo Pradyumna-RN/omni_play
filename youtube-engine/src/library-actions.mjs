@@ -2,8 +2,7 @@ import { track, isMusic } from './mapping.mjs';
 
 const video = /^[A-Za-z0-9_-]{11}$/;
 const playlist = /^[A-Za-z0-9_-]{2,160}$/;
-const LIST_PROBE = 'kJQP7kiw5Fk';
-const LIBRARY_PLAYLISTS = 'FEmusic_liked_playlists';
+const LIST_PROBE = 'jNQXAC9IVRw';
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const text = value => typeof value === 'string' ? value : value?.simpleText || value?.runs?.map(r => r.text || '').join('') || '';
 export const libraryMethods = new Set(['playlists', 'playlist-create', 'playlist-add', 'playlist-remove', 'playlist-rename', 'playlist-delete', 'playlist-tracks', 'rate-song']);
@@ -46,88 +45,9 @@ export function playlistOptions(data) {
   return result;
 }
 
-/**
- * The account's library grid (`FEmusic_liked_playlists`) is the maintained listing used by
- * other YouTube Music clients. The add-to-playlist dialog can answer success with no options,
- * so read the library itself when that happens. The first tile is the "New playlist" button.
- */
-export function libraryPlaylistOptions(data) {
-  const result = [], seen = new Set();
-  function visit(node, depth = 0) {
-    if (!node || typeof node !== 'object' || depth > 40) return;
-    const item = node.musicTwoRowItemRenderer;
-    if (item) {
-      const endpoint = item.navigationEndpoint?.browseEndpoint;
-      const pageType = endpoint?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType;
-      const id = String(endpoint?.browseId || '').replace(/^VL/, '');
-      const name = text(item.title);
-      if (pageType === 'MUSIC_PAGE_TYPE_PLAYLIST' && playlist.test(id) && id !== 'LL' && id !== 'WL' && name && !seen.has(id)) {
-        let owned = false;
-        (function scan(value, depth = 0) {
-          if (!value || typeof value !== 'object' || depth > 20 || owned) return;
-          if (value.playlistEditorEndpoint?.playlistId === id) owned = true;
-          for (const child of Object.values(value)) {
-            if (Array.isArray(child)) child.forEach(entry => scan(entry, depth + 1));
-            else if (child && typeof child === 'object') scan(child, depth + 1);
-          }
-        })(item);
-        seen.add(id);
-        result.push({ id, title: name, remote: true, editable: owned, contains: false, privacy: 'PRIVATE' });
-      }
-    }
-    for (const value of Object.values(node)) {
-      if (Array.isArray(value)) value.forEach(entry => visit(entry, depth + 1));
-      else if (value && typeof value === 'object') visit(value, depth + 1);
-    }
-  }
-  visit(data);
-  return result;
-}
-
-function continuationToken(data) {
-  let token = '';
-  function visit(node, depth = 0) {
-    if (!node || typeof node !== 'object' || depth > 40 || token) return;
-    if (typeof node.nextContinuationData?.continuation === 'string') { token = node.nextContinuationData.continuation; return; }
-    if (typeof node.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token === 'string')
-      token = node.continuationItemRenderer.continuationEndpoint.continuationCommand.token;
-    for (const value of Object.values(node)) {
-      if (Array.isArray(value)) value.forEach(entry => visit(entry, depth + 1));
-      else if (value && typeof value === 'object') visit(value, depth + 1);
-    }
-  }
-  visit(data);
-  return token;
-}
-
-async function libraryPlaylists(api) {
-  const result = [], seen = new Set();
-  let response = await api.actions.execute('/browse', { client: 'YTMUSIC', browseId: LIBRARY_PLAYLISTS });
-  for (let page = 0; page < 20 && response?.success; page++) {
-    for (const option of libraryPlaylistOptions(response.data)) {
-      if (!seen.has(option.id)) { seen.add(option.id); result.push(option); }
-    }
-    const token = continuationToken(response.data);
-    if (!token) break;
-    response = await api.actions.execute('/browse', { client: 'YTMUSIC', continuation: token });
-  }
-  return result;
-}
-
-export async function searchSuggestions(api, query, videos = false) {
+export async function searchSuggestions(api, query) {
   const input = String(query || '').trim().slice(0, 400);
   if (!input || /^https?:\/\//i.test(input)) return { suggestions: [] };
-  if (videos) {
-    // The YouTube Videos source completes queries with regular YouTube, not YouTube Music.
-    const page = await api.getSearchSuggestions(input), seen = new Set(), suggestions = [];
-    for (const entry of page || []) {
-      const query = typeof entry === 'string' ? entry : text(entry);
-      if (!query || seen.has(query.toLocaleLowerCase())) continue;
-      seen.add(query.toLocaleLowerCase()); suggestions.push({ text: query });
-      if (suggestions.length === 8) break;
-    }
-    return { suggestions };
-  }
   const page = await api.music.getSearchSuggestions(input), seen = new Set(), suggestions = [];
   for (const section of page || []) for (const node of section.contents || []) {
     const song = isMusic(node) ? track(node) : null;
@@ -146,30 +66,19 @@ export function createLibraryActions() {
   let pageSession, pageSignedIn;
   async function choices(api, selected) {
     const ask = ids => api.actions.execute('/playlist/get_add_to_playlist', { client: 'YTMUSIC', videoIds: ids, excludeWatchLater: true });
-    let response, options = [], loaded = false;
-    if (selected) {
-      const id = videoId(selected);
-      try { response = await ask([id]); } catch { response = null; }
-      if (response?.success) { options = playlistOptions(response.data); loaded = true; }
-      // A successful dialog with no options is not authoritative: fall back to the library grid.
-      if (!options.length)
-        options = await libraryPlaylists(api).then(list => { loaded = true; return list; }).catch(() => []);
-    } else {
+    let response;
+    if (selected) response = await ask([videoId(selected)]);
+    else {
       // Listing the library without a song: YouTube may refuse an empty song list. Any public song
       // lists the same playlists, and with no selection its membership flags are ignored below.
       try { response = await ask([]); } catch { response = null; }
-      if (response?.success) { options = playlistOptions(response.data); loaded = true; }
-      if (!options.length) {
-        try { const again = await ask([LIST_PROBE]); if (again?.success) { response = again; options = playlistOptions(again.data); loaded = true; } } catch { /* keep the first answer */ }
+      if (!response?.success || !playlistOptions(response.data).length) {
+        try { const again = await ask([LIST_PROBE]); if (again?.success) response = again; } catch { /* keep the first answer */ }
       }
-      // The dialog can answer success with no playlists. Read the account's library grid
-      // instead of reporting an empty account.
-      if (!options.length)
-        options = await libraryPlaylists(api).then(list => { loaded = true; return list; }).catch(() => []);
     }
-    if (!loaded) throw fail('PLAYLIST', 'YouTube could not load your playlists. Reconnect or retry.');
-    options = options.map(option => selected ? option : { ...option, contains: false });
-    owned.clear(); options.forEach(option => { if (option.editable !== false) owned.add(option.id); });
+    if (!response?.success) throw fail('PLAYLIST', 'YouTube could not load your playlists. Reconnect or retry.');
+    const options = playlistOptions(response.data).map(option => selected ? option : { ...option, contains: false });
+    owned.clear(); options.forEach(option => owned.add(option.id));
     return options;
   }
   async function editable(api, id) {

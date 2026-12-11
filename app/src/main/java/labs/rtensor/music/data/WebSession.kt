@@ -2,7 +2,6 @@ package labs.rtensor.music.data
 
 import org.json.JSONObject
 import java.net.URI
-import java.security.MessageDigest
 
 data class WebSession(val cookie: String, val visitorData: String, val authUser: Int = 0,
     val dataSyncId: String = "", val clientVersion: String = "", val userAgent: String = "", val delegatedSessionId: String = "",
@@ -10,22 +9,6 @@ data class WebSession(val cookie: String, val visitorData: String, val authUser:
     fun json() = JSONObject().put("kind", "youtube-web").put("cookie", cookie).put("visitorData", visitorData)
         .put("authUser", authUser).put("dataSyncId", dataSyncId).put("clientVersion", clientVersion).put("userAgent", userAgent).put("delegatedSessionId", delegatedSessionId)
         .put("playerScript", playerScript).put("musicContentBoundGvs", musicContentBoundGvs ?: JSONObject.NULL)
-
-    /**
-     * A stable, non-secret identifier for the signed-in channel. The channel's own data-sync id
-     * separates the channels under one Google login; a plain session falls back to a hash of its
-     * SAPISID, which is unique per Google account. Never used for requests.
-     */
-    fun identity(): String {
-        val source = dataSyncId.ifBlank {
-            cookie.split(';').map { it.trim() }
-                .firstOrNull { it.startsWith("SAPISID=") || it.startsWith("__Secure-1PAPISID=") || it.startsWith("__Secure-3PAPISID=") }
-                ?.substringAfter('=').orEmpty()
-        }
-        if (source.isBlank()) return ""
-        return MessageDigest.getInstance("SHA-256").digest(source.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-    }
     companion object {
         fun parse(o: JSONObject): WebSession {
             require(o.optString("kind") == "youtube-web") { "Sign in again with YouTube." }

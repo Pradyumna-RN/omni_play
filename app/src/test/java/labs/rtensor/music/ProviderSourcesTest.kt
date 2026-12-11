@@ -16,7 +16,6 @@ import kotlinx.coroutines.runBlocking
 import labs.rtensor.dsp.DownmixReport
 import labs.rtensor.dsp.SpeakerPosition
 import labs.rtensor.music.data.AccountSession
-import labs.rtensor.music.data.ResolvedAudio
 import labs.rtensor.music.data.Track
 import labs.rtensor.music.playback.ProviderMediaSourceFactory
 import labs.rtensor.music.sources.*
@@ -265,41 +264,6 @@ class ProviderSourcesTest {
             assertEquals("queue-nonce:${selected.cacheKey}", physical!!.localConfiguration!!.customCacheKey)
         } finally { source.releaseSource(caller) }
     }
-    @Test fun hdVideoMergesTheAdaptivePairInsteadOfTheMuxedPath() {
-        val registry = PlaybackSources(settings())
-        val video = ResolvedAudio("https://cdn.example/video-only", "video/mp4", emptyMap(), 30_000_000)
-        val audio = ResolvedAudio("https://cdn.example/audio-only", "audio/mp4", emptyMap(), 2_000_000)
-        var requestedHeight = -1
-        var merged: Pair<ResolvedAudio, ResolvedAudio>? = null
-        var fallbackUsed: MediaItem? = null
-        val basic = DefaultMediaSourceFactory(context)
-        val fake = object : MediaSource.Factory by basic {
-            override fun createMediaSource(mediaItem: MediaItem): MediaSource {
-                fallbackUsed = mediaItem
-                return SilenceMediaSource.Factory().setDurationUs(200_000_000).createMediaSource()
-            }
-        }
-        val original = MediaItem.Builder().setMediaId(song.id).setUri(song.url).setCustomCacheKey("queue-nonce")
-            .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setExtras(Bundle().apply { putString("catalogue_track", song.json().toString()) }).build()).build()
-        val source = ProviderMediaSourceFactory(fake, fake, registry, hd = { true }, maxHd = { 1080 },
-            resolveHd = { _, height -> requestedHeight = height; labs.rtensor.music.data.YouTubeSource.VideoPair(video, audio, "WEB") },
-            mergeHd = { _, v, a -> merged = v to a
-                SilenceMediaSource.Factory().setDurationUs(200_000_000).createMediaSource() }).createMediaSource(original)
-        var timeline: Timeline? = null
-        val caller = MediaSource.MediaSourceCaller { _, value -> timeline = value }
-        source.prepareSource(caller, null, PlayerId.UNSET)
-        try {
-            val until = System.nanoTime() + 5_000_000_000
-            while (timeline == null && System.nanoTime() < until) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
-            source.maybeThrowSourceInfoRefreshError()
-            assertEquals(1080, requestedHeight)
-            assertEquals(video to audio, merged)
-            assertNull("the muxed fallback must not be used when the pair resolves", fallbackUsed)
-            val logical = checkNotNull(timeline).getWindow(0, Timeline.Window()).mediaItem
-            assertEquals(song.id, logical.mediaId)
-        } finally { source.releaseSource(caller) }
-    }
-
     @Test fun actualFormatsMustMatchTheSelectedRepresentationBeforeItCanKeepPlaying() {
         val registry = PlaybackSources(settings())
         val selected = stream("surround", MusicProvider.TIDAL, 96000, channels = 6)

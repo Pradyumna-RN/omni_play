@@ -7,14 +7,11 @@ import labs.rtensor.music.data.Track
 
 internal data class HomeRecommendationGroups(val fromListening: List<Track>, val newToYou: List<Track>)
 
-/** Individual songs in feed sections, in the provider's order; never albums, playlists or local files.
- *  [music] tags every track in the page: the YouTube videos feed is passed as false, so regulars
- *  are never treated as music by the rest of the app (Smart Downloads in particular). */
-internal fun feedSongs(sections: List<FeedSection>, music: Boolean = true): List<Track> = sections.flatMap { it.items }
+/** Individual songs in feed sections, in the provider's order; never albums, playlists or local files. */
+internal fun feedSongs(sections: List<FeedSection>): List<Track> = sections.flatMap { it.items }
     .filter { it.videoId.isNotBlank() || it.kind == "spotify_track" }
     .mapNotNull { runCatching { it.asTrack() }.getOrNull() }
     .filter { it.source != Source.LOCAL }
-    .let { if (music) it else it.map { track -> track.copy(isMusic = false) } }
 
 private fun heardKeys(state: MusicState): MutableSet<String> =
     (state.playEvents.map { it.track } + state.history + listOfNotNull(state.current)).mapTo(HashSet()) { it.libraryKey() }

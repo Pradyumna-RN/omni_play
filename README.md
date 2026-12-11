@@ -1,13 +1,39 @@
-# Music for Android
+# Hum — a music player for Android
 
-Music is a native Android player from RTensorLabs, built around a simple goal:
+Hum (package `labs.rtensor.music`) is a native Android player from RTensorLabs, built around a simple goal:
 
 > **Find what you enjoy, then play the best available matching recording in one app.**
 
-Choose Listening room, Soft or Classic under Settings → Appearance → Look.
-Soft keeps the warm-paper interface, DM Sans and raspberry controls. All three
-use original provider artwork and share the same playback features. Android 11+
-is the supported baseline.
+Hum has one look: Berry accents, the Character typeface, a pinned player, a floating
+navigation pill and top-tab Settings. Android 11+ is the supported baseline.
+
+### New in 0.4.0 beta 6
+
+- **Import playlists from a folder.** Import playlist → *Choose a folder of playlists*
+  turns every M3U/M3U8, PLS, XSPF, CSV or JSON file in it (subfolders included) into a
+  playlist and reads the local songs from the same folder. A folder of songs with no
+  playlist files becomes one playlist per folder.
+- **What’s new before you update.** Settings → About shows the release notes of an
+  available update before you download or install it.
+- **Import progress** for songs from your device now appears under *Import audio*;
+  *Export downloads* shows only export progress.
+
+### Earlier in 0.4.0
+
+- **Lyrics follow the song** in a window that fills the space under the player on any
+  phone size and keeps the current line on screen (beta 4–5). **Original / English** chips
+  sit with the lyrics and apply to every song. “English” means the same words in English
+  letters (ನಾನು → *nanu*, मैं → *main*), not a translation.
+- **Export downloads** to a folder of your choice, and **import music** from the device:
+  one file, many files, a folder, or several folders in turn (Settings → Sources).
+- **Spotify** shows your liked songs and playlists as well as albums.
+- **Listen again**: songs played in Hum are reported to your YouTube Music history
+  (turn it off with Settings → Privacy → Keep listening history).
+- **Browse** is gone; Explore is For you and Discover. Releases are named `Hum.apk`.
+- Open-source licences are removed from Settings → About for now and return with the
+  expanded list.
+
+See [CHANGELOG.md](CHANGELOG.md) for every release.
 
 ## Our goals
 
@@ -31,8 +57,9 @@ entry alone does not establish lossless or Dolby Atmos playback.
 ## How our goals compare with other apps
 
 These are simple descriptions of each app’s focus. Many goals overlap; the table
-does not claim that a feature belongs exclusively to one app or that Music has
-already completed all of its goals.
+does not claim that a feature belongs exclusively to one app or that Hum has
+already completed all of its goals. Some code, package names (`labs.rtensor.music`)
+and the sections below still say “Music”; it is the same app.
 
 | App | Main goal in simple words |
 | --- | --- |
@@ -42,37 +69,38 @@ already completed all of its goals.
 | [Apple Music](https://www.apple.com/apple-music/) | Offer a subscription music catalogue, including lossless and Dolby Atmos listening in supported setups. |
 | [Spotube](https://github.com/team-spotube/spotube) | Let users combine music metadata, playlists and audio sources through plugins on desktop and mobile. |
 | [Tryptify](https://github.com/tryptz/Tryptify) | Offer Android hi-fi listening with multiple sources, detailed DSP/EQ controls and visual feedback. |
-| **Music — this app** | **Combine a choice of discovery services with the best available matching audio and the original DMR, inside a simple Android listening app.** |
+| **Hum — this app** | **Combine a choice of discovery services with the best available matching audio and the original DMR, inside a simple Android listening app.** |
 
-For Music, the practical priorities are correct recording matches, clear audio
+For Hum, the practical priorities are correct recording matches, clear audio
 quality information, reliable surround processing and smooth everyday playback.
 A combined library is part of that experience. The current UI can stay while
 those features improve.
 
-## Pending source changes
+## Playlist imports
 
-[Playlist imports and Spotify sign-in handoff](PLAYLIST_IMPORTS.md) describes the
-0.4.0 beta source changes, supported import formats, history-sync limits and remaining
-local validation. They ship in the 0.4.0 beta 1 release.
+[Playlist imports and Spotify sign-in handoff](docs/PLAYLIST_IMPORTS.md) describes the
+supported import formats, history-sync limits and remaining local validation. Import
+from a file or, since beta 6, from a whole folder of playlists (see above).
 
 ## Quick guide
 
-1. **Install or update.** Get the [current preview release](https://github.com/RTensorLabs/music-app/releases/tag/v0.4.0-beta.1).
+1. **Install or update.** Get the [current preview release](https://github.com/RTensorLabs/music-app/releases) (download `Hum.apk`).
    Existing installations can use **Settings → About → Check updates**.
 2. **Choose recommendations.** Open **Settings → Playback → Recommendation source**.
    YouTube Music is the default. Selecting Spotify starts its sign-in; the choice
-   is saved after verification. See the [Spotify guide](SPOTIFY_RECOMMENDATIONS.md).
-3. **Search or browse.** Home contains the full provider recommendation feed
+   is saved after verification. See the [Spotify guide](docs/SPOTIFY_RECOMMENDATIONS.md).
+3. **Search and explore.** Home contains the full provider recommendation feed
    and YouTube mood filters. Keep scrolling to load the next available page.
    **Explore → For you** holds last played, recent listening and personal highlights.
-   **Discover** shows provider discovery shelves; **Browse** combines category links
-   with albums, playlists and artists. Both can use genuine already-loaded Home
-   shelves when the separate Explore request is empty or fails. Song-only feeds
-   remain browsable. No categories or music are invented to fill a tab.
+   **Discover** shows provider discovery shelves and can use genuine already-loaded
+   Home shelves when the separate Explore request is empty or fails. No categories
+   or music are invented to fill a tab.
    Each page keeps its position when opening and leaving the player.
    Search uses YouTube and offers suggestions as you type.
 4. **Add your files or playback sources.** Use **Settings → Sources → Import audio**
-   for a file or folder. **Playback sources** contains provider and personal-server
+   for files, a folder or several folders, and **Export downloads** to copy your
+   downloaded songs to a folder. **Library → Playlists → Import playlist** reads a
+   playlist file or a whole folder of them. **Playback sources** contains provider and personal-server
    connections. Supported files can be stereo, lossless or multichannel.
 5. **Compare multichannel playback.** For supported input, the player offers
    **Original** and **Processed**. Stereo plays unchanged. The channel monitor
@@ -92,7 +120,7 @@ local validation. They ship in the 0.4.0 beta 1 release.
    load in pages: **Load more songs** extends them; Play loaded songs plays the
    loaded portion, up to the queue's 100-song limit.
 
-**Saved in Music and YouTube likes are separate.** The heart saves a recording
+**Saved in Hum and YouTube likes are separate.** The heart saves a recording
 inside Music. For account likes, use **Like on YouTube Music**, **Dislike on
 YouTube Music** or **Remove YouTube rating** in the song menu. Device playlists
 are not automatically uploaded when you connect an account.
@@ -120,14 +148,12 @@ The player describes the format actually received. Stereo lossless remains
 stereo. Supported E-AC-3/JOC decoding currently supplies its standard 5.1/7.1
 surround bed to DMR; this does not recover the full Atmos object scene. Discovery
 metadata, a successful sign-in or an album badge does not prove the audio format.
-See [verification and current limits](VERIFICATION.md).
+See [verification and current limits](docs/VERIFICATION.md).
 
-**Listening room** is the default look, with cover colours and a room panel.
-**Soft** has rounded artwork, a centred transport row and Like beside the song
-information; **Classic** retains the Signal design. Home holds the full provider
-feed. Explore separates personal listening, discovery shelves and browsing. Android Auto shares the
+Home holds the full provider feed. Explore separates personal listening from
+discovery shelves. Android Auto shares the
 phone's playback engine, library and provider routing. See
-[verification and current limits](VERIFICATION.md).
+[verification and current limits](docs/VERIFICATION.md).
 
 [Shareable layout review](https://music-layout-review.chalkybongo1.chatgpt.site):
 smaller Home covers and three player options. This is a design prototype; it
@@ -135,7 +161,7 @@ does not play audio or change the Android app’s current player layout.
 
 ## Architecture
 
-Music has three main paths: **discover a recording**, **choose its audio source**,
+Hum has three main paths: **discover a recording**, **choose its audio source**,
 and **decode/render it inside the Android app**. The diagrams describe the current
 implementation; experimental adapters and unfinished integrations are labelled.
 
@@ -239,7 +265,7 @@ flowchart TB
 ```
 
 The adapter converts known multichannel **44.1/88.2/176.4 kHz → 48/96/192 kHz**
-for the core. Stereo bypasses that conversion. Music uses unity preamp for the surround path, retaining the original core's peak
+for the core. Stereo bypasses that conversion. Hum uses unity preamp for the surround path, retaining the original core's peak
 limiter instead of the previous fixed −14 dB cut. Stereo bytes remain unchanged.
 Original and Processed share the
 stream lifecycle and switch with a fade, without loading another recording.
@@ -257,12 +283,12 @@ Unsupported layouts use the Android delegate only when it accepts the format.
 Other failures are classified by decoder, layout, DSP or output stage and reported
 back to the player.
 
-Music uses FFmpeg's standard E-AC-3/JOC surround-bed decode. The experimental
+Hum uses FFmpeg's standard E-AC-3/JOC surround-bed decode. The experimental
 scene decoder is not registered or packaged, and its setting is removed.
-[PCM/DSP integration](dsp/README.md) and [provider status](PROVIDER_PLAYBACK_STATUS.md)
+[PCM/DSP integration](dsp/README.md) and [provider status](docs/PROVIDER_PLAYBACK_STATUS.md)
 describe the current route. Decoder research remains in its standalone module.
 
-See [recommendation setup and test boundaries](SPOTIFY_RECOMMENDATIONS.md).
+See [recommendation setup and test boundaries](docs/SPOTIFY_RECOMMENDATIONS.md).
 
 ### Accounts, storage and updates
 
@@ -284,7 +310,7 @@ flowchart TB
     MATCH --> AVAILABLE{"Matching audio available?"}
     AVAILABLE -->|"Yes"| FORMAT["Select a rendition<br/>Check its actual audio format"]
     AVAILABLE -->|"No"| FALLBACK["Try another configured source<br/>or report no verified match"]
-    FORMAT --> DECODE["Decode inside Music"]
+    FORMAT --> DECODE["Decode inside Hum"]
     DECODE --> ROUTE{"Decoded channels?"}
     ROUTE -->|"Mono / stereo"| STEREO["Unchanged audio"]
     ROUTE -->|"Supported multichannel"| DMR["Original DMR<br/>Original / Processed comparison"]
@@ -301,7 +327,7 @@ flowchart LR
     RELEASE["GitHub release<br/>APK + checksums"] --> UPDATE["GitHubUpdater<br/>Size + SHA-256"]
     UPDATE --> IDENTITY["Verify app ID<br/>Version + signature"]
     IDENTITY --> INSTALL["Android installer<br/>User confirms"]
-    INSTALL --> APP["Music updated<br/>App data retained"]
+    INSTALL --> APP["Hum updated<br/>App data retained"]
 ```
 
 Updates require the same package and signing certificate and a newer version
@@ -321,23 +347,23 @@ code. The Android installer asks the user to confirm installation.
 | [RadioQueue](app/src/main/java/labs/rtensor/music/playback/RadioQueue.kt) | Provider-supplied Up next, cancellation of stale requests, duplicate exclusion, and retry status. |
 | [Local data](app/src/main/java/labs/rtensor/music/data/) | Library/history, imported master matching, account storage, metadata and on-device recommendation helpers. |
 | [decoder-ffmpeg](decoder-ffmpeg/) | Software ALAC and standard AC-3/E-AC-3 surround-bed decoding before the PCM sink. |
-| [decoder-openjoc](decoder-openjoc/) | Standalone experimental reconstruction research; excluded from Music. |
+| [decoder-openjoc](decoder-openjoc/) | Standalone experimental reconstruction research; excluded from Hum. |
 | [dsp](dsp/) | PCM/rate/layout adapter, original private DMR JNI boundary, Original/Processed comparison and diagnostics. |
 | [Updates](app/src/main/java/labs/rtensor/music/updates/) | GitHub release discovery and verified in-place APK updates. |
 
 ## Current release
 
-[Hum 0.4.0 beta 1](https://github.com/RTensorLabs/music-app/releases/tag/v0.4.0-beta.1)
-puts the full recommendation feed and continuous loading on Home. Explore's For you
-keeps personal listening highlights. Discover and Browse retain actual provider
-content even when the separate Explore response is empty or fails; category links
-no longer hide available albums and playlists. All three looks and independent
-scroll positions remain available.
+[Hum 0.4.0 beta 6](https://github.com/RTensorLabs/music-app/releases/tag/v0.4.0-beta.6)
+is the latest preview. Home carries the full recommendation feed with continuous
+loading. Explore’s For you keeps personal listening highlights, and Discover keeps
+actual provider content even when the separate Explore response is empty or fails.
+Each page keeps its own scroll position. See [CHANGELOG.md](CHANGELOG.md) for what
+changed in every beta.
 
 Automated app checks cover the player, navigation, account recovery, car browsing
 and queue selection. Existing DSP and browser results remain baseline evidence;
 they are not new phone performance or subscriber-playback measurements. See
-[verification](VERIFICATION.md) and the release assets for completed counts,
+[verification](docs/VERIFICATION.md) and the release assets for completed counts,
 source commit, APK checksums and packaging evidence.
 
 ## Build
@@ -372,8 +398,9 @@ previews. It verifies the download size, SHA-256, package name, higher versionCo
 signing certificate before opening Android's installer. Android permission and
 installation confirmation remain required. Updates never install silently.
 
-Releases need `music-debug.apk` (or `music-release.apk`) and a `SHA256SUMS` asset
-naming that exact APK. Tags use semantic versions and Android versionCode must
+Releases carry `Hum.apk` and a `SHA256SUMS` asset naming that exact APK (older
+releases used `music-release.apk` or `music-debug.apk`, which the updater still
+accepts; each release also attaches a `music-release.apk` copy so earlier betas can update). Tags use semantic versions and Android versionCode must
 increase. Drafts and older builds are ignored. v0.1 has no updater; install a newer
 APK manually once. v0.2 and later can use the in-app update flow.
 
@@ -391,4 +418,4 @@ Downmix Renderer source and coefficients remain outside this repository. Ordinar
 source builds retain the normal audio path; stereo bypasses the renderer even in
 DSP-enabled builds. See [the DSP module](dsp/README.md).
 
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+See [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).

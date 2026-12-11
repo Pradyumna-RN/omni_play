@@ -29,22 +29,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Small, frequent feedback durations (ms) and the two springs shared across the UI. */
-internal const val TickMs = 100
-internal const val TwitchMs = 110
-internal const val BlinkMs = 120
-internal const val FlickMs = 140
-internal const val SoftMs = 200
-internal const val FadeSwapMs = 220
-internal const val SlideOffMs = 260
-internal const val SheetFastMs = 280
-internal const val SheetMs = 300
-internal const val SearchMs = 320
-internal const val BurstMs = 320
-internal const val PulseMs = 900
-internal val PressSpring = spring<Float>(dampingRatio = 1f, stiffness = 900f)
-internal val IndicatorSpring = spring<Float>(dampingRatio = 1f, stiffness = 520f)
-
 /**
  * Play and pause as one shape: the two pause bars lean into the halves of the play triangle,
  * so the button morphs instead of swapping icons.
@@ -93,8 +77,8 @@ internal fun LikeBurst(on: Boolean, reduced: Boolean, color: Color, modifier: Mo
             pop.snapTo(.6f)
             burst.snapTo(0f)
             kotlinx.coroutines.coroutineScope {
-                launch { burst.animateTo(1f, tween(BurstMs, easing = FastOutSlowInEasing)) }
-                pop.animateTo(1f, spring(dampingRatio = .8f, stiffness = Spring.StiffnessMedium))
+                launch { burst.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
+                pop.animateTo(1f, spring(dampingRatio = .35f, stiffness = Spring.StiffnessMedium))
             }
         } else { pop.snapTo(1f); burst.snapTo(1f) }
     }
@@ -120,7 +104,7 @@ internal fun LikeBurst(on: Boolean, reduced: Boolean, color: Color, modifier: Mo
 internal fun Modifier.cascade(index: Int, reduced: Boolean): Modifier = composed {
     if (reduced) return@composed this
     val appear = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { appear.animateTo(1f, tween(SearchMs, delayMillis = index.coerceIn(0, 8) * 45, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, tween(320, delayMillis = index.coerceIn(0, 8) * 45, easing = FastOutSlowInEasing)) }
     graphicsLayer {
         alpha = appear.value
         translationY = (1f - appear.value) * 14.dp.toPx()

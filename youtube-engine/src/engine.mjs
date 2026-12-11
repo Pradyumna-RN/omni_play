@@ -1,11 +1,10 @@
 import { fetchBrowsePage, fetchBrowseContinuation } from './browse-pages.mjs';
 import { advanceHomeCursor } from './feed-cursor.mjs';
 import { Innertube, Player, Platform, Log, Constants, ClientType, Utils } from 'youtubei.js/web';
-import { track, sections, safeError, largestArtwork, isMusic, audioVersion, videoSections, videoTrack } from './mapping.mjs';
+import { track, sections, safeError, largestArtwork, isMusic, audioVersion } from './mapping.mjs';
 import { createLibraryActions, libraryMethods, searchSuggestions } from './library-actions.mjs';
 import { evaluatePlayer } from './evaluator.mjs';
 import { nativeTransport } from './transport.mjs';
-import { preferOriginalAudio } from './audio-tracks.mjs';
 import { readYtConfig, playerFailure } from './web-config.mjs';
 import { sidAuthorization } from './music-auth.mjs';
 import { proofBindings, delegatedAccount, contentBoundGvs as readsContentBinding } from './proof-bindings.mjs';
@@ -19,9 +18,6 @@ const transportFetch = nativeTransport(native, 'musicHttpResult');
 // What YouTube said about the last music browse: a saved session that comes back
 // "loggedOut" means the feed is generic, not the account's own.
 let lastMusicLoggedOut = null;
-// YouTube answers Home with a feedNudgeRenderer instead of recommendations when this account has
-// paused its watch history. Watch the raw web response so both Home sources can explain it.
-let webHistoryPaused = false;
 let desiredSuggestions = null;
 const MUSIC_ORIGIN = 'https://music.youtube.com';
 const MUSIC_PATHS = /^\/youtubei\/v1\/(browse|next|search|music\/get_search_suggestions|browse\/edit_playlist|playlist\/(create|delete|get_add_to_playlist)|like\/(like|dislike|removelike))$/;
@@ -30,20 +26,9 @@ const MUSIC_PATHS = /^\/youtubei\/v1\/(browse|next|search|music\/get_search_sugg
  * www.youtube.com with a www-signed SAPISIDHASH can come back as a signed-out,
  * generic feed, so music requests go to the music origin, signed for that origin.
  */
-async function observeBrowse(url, response, webHome) {
-  if (!url.pathname.endsWith('/browse') || !response.ok) return;
-  try { const data = await response.clone().json(); const flag = data?.responseContext?.mainAppWebResponseContext?.loggedOut; if (typeof flag === 'boolean') lastMusicLoggedOut = flag; }
-  catch { /* The provider parser reports unreadable bodies. */ }
-  if (!webHome) return;
-  try {
-    const raw = await response.clone().text();
-    if (raw.includes('feedNudgeRenderer') || /watch history is paused/i.test(raw)) webHistoryPaused = true;
-  } catch { /* The feed will still report whether it had shelves. */ }
-}
 const nativeFetch = async (input, init = {}) => {
   const req = input instanceof Request ? input : new Request(input, init);
   const url = new URL(req.url);
-  const webHome = url.origin === 'https://www.youtube.com' && url.pathname === '/youtubei/v1/browse';
   const body = typeof init.body === 'string' ? init.body : null;
   let cancelKey;
   if (url.pathname.endsWith('/music/get_search_suggestions')) {
@@ -51,11 +36,8 @@ const nativeFetch = async (input, init = {}) => {
     if (!desiredSuggestions || input !== desiredSuggestions.query) throw new DOMException('Stale suggestions', 'AbortError');
     cancelKey = 'suggestions:' + desiredSuggestions.id;
   }
-  if (url.origin !== 'https://www.youtube.com' || !MUSIC_PATHS.test(url.pathname) || !body || !body.includes('"clientName":"WEB_REMIX"')) {
-    const response = await transportFetch(input, { ...init, ...(cancelKey ? { cancelKey } : {}) });
-    await observeBrowse(url, response, webHome);
-    return response;
-  }
+  if (url.origin !== 'https://www.youtube.com' || !MUSIC_PATHS.test(url.pathname) || !body || !body.includes('"clientName":"WEB_REMIX"'))
+    return transportFetch(input, { ...init, ...(cancelKey ? { cancelKey } : {}) });
   const headers = new Headers(init.headers || req.headers);
   headers.set('Origin', MUSIC_ORIGIN); headers.set('X-Origin', MUSIC_ORIGIN); headers.set('Referer', MUSIC_ORIGIN + '/');
   const cookie = savedSession()?.cookie;
@@ -65,11 +47,14 @@ const nativeFetch = async (input, init = {}) => {
   }
   url.host = 'music.youtube.com';
   const response = await transportFetch(url.toString(), { method: req.method, headers, body, signal: req.signal, ...(cancelKey ? { cancelKey } : {}) });
-  await observeBrowse(url, response, webHome);
+  if (url.pathname.endsWith('/browse') && response.ok) {
+    try { const data = await response.clone().json(); const flag = data?.responseContext?.mainAppWebResponseContext?.loggedOut; if (typeof flag === 'boolean') lastMusicLoggedOut = flag; }
+    catch { /* The provider parser reports unreadable bodies. */ }
+  }
   return response;
 };
 let homeFilters = [], activeHomeFilter = null;
-let tubePromise, homeFeed, feedRequest = 0, videoFeed, videoFeedRequest = 0, playerPromise, playerScript = '', webConfigPromise, challengePromise, challengeExpires = 0, dataSyncId = '', accountProfilePromise, videoMusicOnly = false;
+let tubePromise, homeFeed, feedRequest = 0, playerPromise, playerScript = '', webConfigPromise, challengePromise, challengeExpires = 0, dataSyncId = '', accountProfilePromise;
 let contentBoundGvs = { YTMUSIC: false, WEB: false };
 // The last path confirmed by native playback, never a speculative/preloaded URL.
 let preferredPath = null;
@@ -192,28 +177,22 @@ async function tube() {
   return tubePromise;
 }
 
-async function search(api, query, videos = false) {
-  const q = String(query || '').trim();
-  const url = (() => { try { return new URL(q); } catch { return null; } })();
+async function search(api, query) {
+  const url = (() => { try { return new URL(query); } catch { return null; } })();
   if (url) {
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || !['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtu.be', 'www.youtube-nocookie.com'].includes(url.hostname)) throw failure('LINK', 'Choose a valid YouTube link.');
     const id = url.hostname.endsWith('youtu.be') ? url.pathname.slice(1) : url.searchParams.get('v') || (/^\/(shorts|embed|live)\//.test(url.pathname) ? url.pathname.split('/')[2] : null);
     if (id && /^[A-Za-z0-9_-]{11}$/.test(id)) {
-      const info = await api.getBasicInfo(id, { client: videos ? 'WEB' : 'YTMUSIC' });
+      const info = await api.getBasicInfo(id, { client: 'YTMUSIC' });
       const b = info.basic_info;
       return [{ id: `yt:${id}`, title: b.title || 'YouTube recording', artist: b.author || b.channel?.name || 'Unknown artist', url: `https://www.youtube.com/watch?v=${id}`, artwork: largestArtwork(b.thumbnail), durationMs: (b.duration || 0) * 1000, source: 'YOUTUBE' }];
     }
     const list = url.searchParams.get('list');
-    if (list && /^[A-Za-z0-9_-]{10,100}$/.test(list)) return videos
-      ? (await api.getPlaylist(list)).items.map(videoTrack).filter(Boolean)
-      : (await api.music.getPlaylist(list)).contents?.map(track).filter(Boolean) || [];
+    if (list && /^[A-Za-z0-9_-]{10,100}$/.test(list)) return (await api.music.getPlaylist(list)).contents?.map(track).filter(Boolean) || [];
     throw failure('LINK', 'Choose a YouTube video or playlist link.');
   }
-  // General music search gives better relevance than forcing song-only; collect playable tracks.
-  const result = await api.music.search(q);
-  const seen = new Set();
-  return (result.contents || []).flatMap(s => s.contents || [s])
-    .map(track).filter(t => t && !seen.has(t.id) && seen.add(t.id));
+  const result = await api.music.search(query, { type: 'song' });
+  return (result.contents || []).flatMap(s => s.contents || [s]).map(track).filter(Boolean);
 }
 async function prepareWebPlayback(api) {
   if (!savedSession()) return;
@@ -249,37 +228,18 @@ function mediaHeaders(api, client) {
   if (client === 'VISIONOS_MUSIC') return { 'User-Agent': VISION_MUSIC.userAgent };
   return { 'User-Agent': api.session.context.client.userAgent, 'Origin': 'https://www.youtube.com', 'Referer': 'https://www.youtube.com/' };
 }
-async function streamFromInfo(api, id, client, info, tokens, requiredFormat, video, maxHeight = 0, layer = null) {
+async function streamFromInfo(api, id, client, info, tokens, requiredFormat) {
   if (info.playability_status?.status !== 'OK') throw playerFailure(client, info);
   if (info.basic_info?.is_live) throw failure('LIVE_UNSUPPORTED', 'Live recordings are not supported in this build.', `${client}: live stream`);
-  // A muxed picture (sound and video in one file) tops out at 720p. Higher resolutions only
-  // exist as video-only adaptive formats, which the app merges with an audio-only stream.
-  // `layer` selects one half of that pair; null keeps the old muxed or audio-only behaviour.
-  const progressive = info.streaming_data?.formats || [];
-  const adaptive = info.streaming_data?.adaptive_formats || [];
-  const wanted = f => video
-    ? (layer === 'video' ? f.has_video && !f.has_audio : layer === 'audio' ? f.has_audio && !f.has_video : f.has_audio && f.has_video)
-    : f.has_audio && !f.has_video;
-  const found = (video ? [...progressive, ...adaptive] : adaptive).filter(f => wanted(f) && !f.is_drm && !f.drm_families?.length && !f.is_live && (f.url || f.signature_cipher || f.cipher));
-  if (!found.length) {
+  const formats = (info.streaming_data?.adaptive_formats || []).filter(f => f.has_audio && !f.has_video && !f.is_drm && !f.drm_families?.length && (f.url || f.signature_cipher || f.cipher));
+  if (!formats.length) {
     const sabr = !!info.streaming_data?.server_abr_streaming_url;
-    throw failure(sabr && !video ? 'SABR_UNSUPPORTED' : video ? 'NO_VIDEO' : 'NO_AUDIO', video ? 'YouTube did not provide a video stream for this recording.' : sabr ? 'YouTube returned SABR-only audio. This build cannot play that transport yet.' : 'YouTube did not provide an audio stream for this recording.', `${client}: ${!found.length ? (video ? 'NO_VIDEO_FORMATS' : sabr ? 'SABR_ONLY' : 'NO_AUDIO_FORMATS') : ''}`);
+    throw failure(sabr ? 'SABR_UNSUPPORTED' : 'NO_AUDIO', sabr ? 'YouTube returned SABR-only audio. This build cannot play that transport yet.' : 'YouTube did not provide an audio stream for this recording.', `${client}: ${sabr ? 'SABR_ONLY' : 'NO_AUDIO_FORMATS'}`);
   }
-  // Auto-dubbed translations are extra audio formats on the same recording. Keep only the
-  // original mix, otherwise the bitrate ranking can prefer a translated language.
-  const choices = preferOriginalAudio(found);
-  // A requested quality caps the picture at or below that height; when YouTube has
-  // nothing that small the best available format still plays instead of failing.
-  const capped = video && maxHeight > 0 ? choices.filter(f => (f.height || 0) > 0 && f.height <= maxHeight) : [];
-  const formats = capped.length ? capped : choices;
   const compatible = requiredFormat ? formats.filter(f => Number(f.itag) === requiredFormat.formatId) : formats;
   if (!compatible.length) throw failure('FORMAT_UNAVAILABLE', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio format`);
   let lastError;
-  const ranked = video
-    ? (a, b) => Number(b.mime_type?.startsWith('video/mp4')) - Number(a.mime_type?.startsWith('video/mp4'))
-      || (b.height || 0) - (a.height || 0) || b.bitrate - a.bitrate
-    : (a, b) => Number(b.mime_type?.startsWith('audio/mp4')) - Number(a.mime_type?.startsWith('audio/mp4')) || b.bitrate - a.bitrate;
-  for (const format of [...compatible].sort(ranked).slice(0, video ? 4 : 2)) {
+  for (const format of [...compatible].sort((a, b) => Number(b.mime_type?.startsWith('audio/mp4')) - Number(a.mime_type?.startsWith('audio/mp4')) || b.bitrate - a.bitrate).slice(0, 2)) {
     try {
       const needsPlayer = format.signature_cipher || format.cipher || /[?&]n=/.test(format.url || '');
       if (needsPlayer) {
@@ -413,7 +373,7 @@ function guestTube(api, profile) {
   return guestPromises.get(profile);
 }
 const restrictedReason = /private|copyright|not available in your country|age.restrict|premium members|members.only/i;
-async function resolve(api, id, forceProof = false, rejectedPaths = [], requiredFormat = null, video = false, maxHeight = 0, pair = false) {
+async function resolve(api, id, forceProof = false, rejectedPaths = [], requiredFormat = null) {
   if (!/^[A-Za-z0-9_-]{11}$/.test(id)) throw failure('LINK', 'Choose a valid YouTube recording.');
   const rejected = new Set(rejectedPaths);
   if (preferredPath && rejected.has(pathId(preferredPath.client, preferredPath.verified))) preferredPath = null;
@@ -422,12 +382,6 @@ async function resolve(api, id, forceProof = false, rejectedPaths = [], required
   // (an embed-only refusal must not hide the real reason a recording is unavailable).
   const errors = [], guestErrors = []; let tokens;
   const record = (client, error) => { const e = normalizePlayerError(client, error); (GUEST_CLIENTS.includes(client) ? guestErrors : errors).push(e); };
-  // A pair asks the same player response for both halves, so picture and sound come from one
-  // client and one session: a video-only adaptive stream plus an audio-only one.
-  const streamsFor = async (tube, client, info, tokens) => pair
-    ? { video: await streamFromInfo(tube, id, client, info, tokens, null, true, maxHeight, 'video'),
-        audio: await streamFromInfo(tube, id, client, info, tokens, null, false, 0, 'audio') }
-    : await streamFromInfo(tube, id, client, info, tokens, requiredFormat, video, maxHeight);
   const attempt = async (client, verified) => {
     if (GUEST_CLIENTS.includes(client)) {
       const guest = await guestTube(api, client);
@@ -435,14 +389,14 @@ async function resolve(api, id, forceProof = false, rejectedPaths = [], required
       if (client === 'VISIONOS') await visionVisitorData(api);
       if (api.session.player) guest.session.player = api.session.player;
       const info = await guest.getBasicInfo(id, { client: guestClientType(client) });
-      const stream = await streamsFor(guest, client, info, undefined);
+      const stream = await streamFromInfo(guest, id, client, info, undefined, requiredFormat);
       return { ...stream, playbackPath: pathId(client, false) };
     }
     await ensurePlayer(api).catch(() => {});
     if (client === 'WEB') await prepareWebPlayback(api);
     tokens = verified ? await playbackProof(api, id, client) : undefined;
     const info = await api.getBasicInfo(id, { client, ...(tokens ? { po_token: tokens.playerToken } : {}) });
-    const stream = await streamsFor(api, client, info, tokens);
+    const stream = await streamFromInfo(api, id, client, info, tokens, requiredFormat);
     return { ...stream, playbackPath: pathId(client, verified) };
   };
   const tryAll = async paths => {
@@ -470,7 +424,7 @@ async function resolve(api, id, forceProof = false, rejectedPaths = [], required
   for (const stage of stages) {
     if (errors.length && hopeless()) break;
     // Attestation only helps when YouTube asked for it (or withheld audio from the plain request).
-    if (!forceProof && stage[0]?.[1] && errors.length && !errors.some(e => ['VERIFICATION_REQUIRED', 'NO_AUDIO', 'NO_VIDEO', 'FORMAT_UNAVAILABLE'].includes(e.code))) break;
+    if (!forceProof && stage[0]?.[1] && errors.length && !errors.some(e => ['VERIFICATION_REQUIRED', 'NO_AUDIO', 'FORMAT_UNAVAILABLE'].includes(e.code))) break;
     const found = await tryAll(stage);
     if (found) return found.stream;
   }
@@ -487,31 +441,6 @@ async function resolve(api, id, forceProof = false, rejectedPaths = [], required
   throw failure(result.code, result.message, [...reasons].map(([rest, clients]) => clients.length ? `${[...new Set(clients)].join(', ')}: ${rest}` : rest).join(' | ').slice(0, 800));
 }
 
-/** Best-effort: ask the signed-in user's History for the percent of a video they already watched.
- *  The official app renders the resume marker from this value; the app here uses it to seek there. */
-async function watchProgress(api, id) {
-  if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return { percent: null };
-  if (!api.session.logged_in) return { percent: null };
-  try {
-    const history = await api.getHistory();
-    const results = await history.search(id);
-    for (const shelf of results?.sections || []) {
-      for (const item of shelf.contents || []) {
-        const itemId = item.video_id || item.content_id;
-        if (itemId !== id) continue;
-        const overlays = item.thumbnail_overlays || item.content_overlays || item.overlays || [];
-        for (const overlay of Array.isArray(overlays) ? overlays : []) {
-          const percent = overlay.percent_duration_watched ?? overlay.percentDurationWatched;
-          if (typeof percent === 'number') return { percent };
-        }
-        return { percent: null };
-      }
-    }
-    return { percent: null };
-  } catch {
-    return { percent: null };
-  }
-}
 function emitMetadata(id, info) {
   const b = info.basic_info || {};
   if (b.id !== id) throw failure('VIDEO_MISMATCH', 'YouTube returned a different recording. Retry this recording.', 'player: recording identity mismatch');
@@ -520,14 +449,7 @@ function emitMetadata(id, info) {
   if (metadata.title || metadata.artist) emit('metadata', metadata);
   return metadata;
 }
-
-async function resolveVideo(api, id, forceProof = false, rejectedPaths = [], maxHeight = 0) {
-  return resolve(api, id, forceProof, rejectedPaths, null, true, maxHeight);
-}
-/** The adaptive pair behind an HD picture: one video-only and one audio-only stream. */
-async function resolvePair(api, id, forceProof = false, rejectedPaths = [], maxHeight = 0) {
-  return resolve(api, id, forceProof, rejectedPaths, null, true, maxHeight, true);
-}
+const playbackReports = new Map();
 const resolving = new Map();
 function sharedResolve(api, id, forceProof, rejectedPaths, requiredFormat) {
   const key = JSON.stringify([id, forceProof, rejectedPaths, requiredFormat]);
@@ -537,7 +459,6 @@ function sharedResolve(api, id, forceProof, rejectedPaths, requiredFormat) {
 const libraryActions = createLibraryActions();
 const homeCursors = new Set();
 const browsePages = new Map();
-const videoCursors = new Set();
 globalThis.musicCancelSuggestions = id => {
   if (desiredSuggestions?.id === id) desiredSuggestions = null;
   transportFetch.cancel('suggestions:' + id);
@@ -555,37 +476,12 @@ globalThis.musicCall = async (id, method, args) => {
     switch (method) {
       case 'suggestions':
         if (desiredSuggestions?.id !== id) throw new DOMException('Stale suggestions', 'AbortError');
-        result = await searchSuggestions(api, args.query, args.videos === true); break;
-      case 'search': {
-        if (args.videos === true) {
-          // Regular YouTube search (WEB client); videos only, playable audio.
-          const q = String(args.query || '').trim().slice(0, 200);
-          const feed = await api.search(q);
-          const seen = new Set();
-          const pool = [...(feed.videos || []), ...(feed.results || [])];
-          const tracks = pool.map(videoTrack).filter(t => t && !seen.has(t.id) && seen.add(t.id));
-          result = { tracks }; break;
-        }
-        result = { tracks: await search(api, args.query, false) }; break;
-      }
+        result = await searchSuggestions(api, args.query); break;
+      case 'search': result = { tracks: await search(api, args.query) }; break;
       case 'resolve': {
         const rejected = Array.isArray(args.rejectedPaths) ? [...new Set(args.rejectedPaths.filter(p => PLAYBACK_PATHS.includes(p)))].sort() : [];
         const required = args.requiredFormat || null;
         result = await sharedResolve(api, args.videoId, !!args.forceProof, rejected, required); break;
-      }
-      case 'resolveVideo': {
-        const rejected = Array.isArray(args.rejectedPaths) ? [...new Set(args.rejectedPaths.filter(p => PLAYBACK_PATHS.includes(p)))].sort() : [];
-        const maxHeight = Number(args.maxHeight) > 0 ? Number(args.maxHeight) : 0;
-        const key = JSON.stringify(['v', args.videoId, !!args.forceProof, rejected, maxHeight]);
-        if (!resolving.has(key)) resolving.set(key, resolveVideo(api, args.videoId, !!args.forceProof, rejected, maxHeight).finally(() => resolving.delete(key)));
-        result = await resolving.get(key); break;
-      }
-      case 'resolvePair': {
-        const rejected = Array.isArray(args.rejectedPaths) ? [...new Set(args.rejectedPaths.filter(p => PLAYBACK_PATHS.includes(p)))].sort() : [];
-        const maxHeight = Number(args.maxHeight) > 0 ? Number(args.maxHeight) : 0;
-        const key = JSON.stringify(['p', args.videoId, !!args.forceProof, rejected, maxHeight]);
-        if (!resolving.has(key)) resolving.set(key, resolvePair(api, args.videoId, !!args.forceProof, rejected, maxHeight).finally(() => resolving.delete(key)));
-        result = await resolving.get(key); break;
       }
       case 'confirm-playback': {
         if (!/^[A-Za-z0-9_-]{11}$/.test(args.videoId) || !PLAYBACK_PATHS.includes(args.playbackPath)) throw failure('OPERATION', 'Invalid playback confirmation.');
@@ -597,72 +493,24 @@ globalThis.musicCall = async (id, method, args) => {
         const info = await api.getBasicInfo(args.videoId, { client: 'YTMUSIC' });
         result = emitMetadata(args.videoId, info); break;
       }
-      case 'report-play': {
-        // Write the recording into the listener's own account on both surfaces, the same signal
-        // the official clients send: the regular YouTube watch sink, and YouTube Music's sink.
-        // A skipped stat still doesn't count here (the caller owns that decision); failure on
-        // one sink must not prevent the other from recording.
+      case 'report-playback': {
+        // YouTube Music's "Listen again" and history are the account's server-side watch history. A client adds
+        // a song to it by reporting playback, the way the web player does, so a song played here appears there.
         if (!/^[A-Za-z0-9_-]{11}$/.test(args.videoId)) throw failure('LINK', 'Choose a valid YouTube recording.');
-        if (!api.session.logged_in) { result = { reported: false, signedIn: false, sinks: [] }; break; }
-        const duration = Math.max(0, Number(args.durationMs) || 0) / 1000;
-        const sinks = [];
-        const report = async (label, run) => {
-          try { await run(); sinks.push(label); }
-          catch (error) { sinks.push(`${label}:error`); emit('history-error', { sink: label, reason: safeError(error).diagnostic || safeError(error).code || 'unknown' }); }
-        };
-        await report('youtube', async () => {
-          const info = await api.getInfo(args.videoId, { client: 'WEB' });
-          await info.addToWatchHistory();
-          if (duration > 0 && typeof info.updateWatchTime === 'function') await info.updateWatchTime(duration);
-        });
-        await report('ytmusic', async () => {
-          const info = await api.music.getInfo(args.videoId);
-          await info.addToWatchHistory();
-          if (duration > 0 && typeof info.updateWatchTime === 'function') {
-            await info.updateWatchTime(duration, Constants.CLIENTS.YTMUSIC.NAME, Constants.CLIENTS.YTMUSIC.VERSION, 'https://music.');
-          }
-        });
-        result = { reported: sinks.some(s => s === 'youtube' || s === 'ytmusic'), signedIn: true, sinks }; break;
-      }
-      case 'watchProgress': {
-        result = await watchProgress(api, String(args.videoId || '')); break;
+        if (!api.session.logged_in) { result = { reported: false }; break; }
+        let entry = playbackReports.get(args.videoId);
+        if (!entry) {
+          entry = { info: await api.getBasicInfo(args.videoId, { client: 'YTMUSIC' }), started: false };
+          playbackReports.set(args.videoId, entry);
+          if (playbackReports.size > 8) playbackReports.delete(playbackReports.keys().next().value);
+        }
+        const version = Constants.CLIENTS.YTMUSIC.VERSION;
+        if (!entry.started) { await entry.info.addToWatchHistory('WEB_REMIX', version, 'https://music.'); entry.started = true; }
+        const seconds = Number(args.seconds);
+        if (Number.isFinite(seconds) && seconds > 0) await entry.info.updateWatchTime(seconds, 'WEB_REMIX', version, 'https://music.');
+        result = { reported: true }; break;
       }
       case 'verify-session': result = await accountProfile(api); break;
-      case 'home-videos': {
-        // Regular YouTube (WEB client) Home: the listener's own recommended videos.
-        // Audio of a tapped video plays through the existing pipeline; no video surface yet.
-        // `standalone` fetches a category page (Music / Podcasts) without touching the main feed.
-        const standalone = args.standalone === true;
-        if (args.more && (standalone || !videoFeed?.has_continuation)) {
-          result = { sections: [], hasMore: false, filters: [], selectedFilter: null }; break;
-        }
-        const request = ++videoFeedRequest;
-        let page, filters = [], selected = null;
-        if (args.more && videoFeed?.has_continuation) {
-          page = await videoFeed.getContinuation();
-          selected = videoMusicOnly ? 'Music' : null;
-        }
-        else {
-          page = await api.getHomeFeed(); filters = page.filters || []; selected = args.filter || null;
-          if (selected) {
-            // YouTube can drop or rename its category chips between sessions. Match the requested
-            // chip case-insensitively; if it is gone, show the unfiltered Home instead of failing
-            // the whole feed when the Music tab asks for its category.
-            const match = filters.find(value => String(value).trim().toLowerCase() === String(selected).trim().toLowerCase()) || null;
-            if (!match) { selected = null; videoMusicOnly = false; }
-            else {
-              selected = match;
-              try { page = await page.applyFilter(selected); videoMusicOnly = String(selected).toLowerCase() === 'music'; }
-              catch { selected = null; videoMusicOnly = false; page = await api.getHomeFeed(); filters = page.filters || []; }
-            }
-          } else videoMusicOnly = false;
-        }
-        if (!standalone && request === videoFeedRequest) { advanceHomeCursor(videoCursors, page, !!args.more); videoFeed = page; }
-        const signedIn = !!api.session.logged_in;
-        const musicOnly = videoMusicOnly && (!standalone || String(args.filter || '').toLowerCase() === 'music');
-        result = { sections: videoSections(page, musicOnly), hasMore: !standalone && !!page.has_continuation, signedIn, filters, selectedFilter: selected,
-          personalized: signedIn && lastMusicLoggedOut !== true, historyPaused: webHistoryPaused }; break;
-      }
       case 'home': {
         if (args.more && !homeFeed?.has_continuation) {
           result = { sections: [], hasMore: false, filters: homeFilters, selectedFilter: activeHomeFilter }; break;
@@ -673,69 +521,20 @@ globalThis.musicCall = async (id, method, args) => {
         else {
           page = await api.music.getHomeFeed(); filters = page.filters || []; selected = args.filter || null;
           if (selected) {
-            const match = filters.find(value => String(value).trim().toLowerCase() === String(selected).trim().toLowerCase()) || null;
-            if (!match) selected = null;
-            else {
-              selected = match;
-              try { page = await page.applyFilter(selected); }
-              catch { selected = null; page = await api.music.getHomeFeed(); filters = page.filters || []; }
-            }
+            if (!filters.includes(selected)) throw failure('FEED_FILTER', 'This YouTube Music category is no longer available. Choose All to load the current categories.');
+            page = await page.applyFilter(selected);
           }
         }
         if (request === feedRequest) { advanceHomeCursor(homeCursors, page, !!args.more); homeFeed = page; homeFilters = filters; activeHomeFilter = selected; }
         const signedIn = !!api.session.logged_in;
         result = { sections: sections(page), hasMore: !!page.has_continuation, signedIn, filters, selectedFilter: selected,
-          personalized: signedIn && lastMusicLoggedOut !== true, historyPaused: webHistoryPaused }; break;
+          personalized: signedIn && lastMusicLoggedOut !== true }; break;
       }
       case 'radio': {
         if (!/^[A-Za-z0-9_-]{11}$/.test(args.videoId)) throw failure('LINK', 'Choose a valid YouTube recording.');
-        const musicContext = args.musicContext === true;
+        const panel = await api.music.getUpNext(args.videoId, true);
         const seen = new Set([args.videoId]);
-        const unique = [];
-        const append = item => { if (item && !seen.has(item.id.slice(3)) && seen.add(item.id.slice(3))) unique.push(item); };
-        const collectMusic = async () => {
-          const panel = await api.music.getUpNext(args.videoId, true);
-          for (const node of panel?.contents || []) append(track(audioVersion(node)));
-        };
-        const collectWatchNext = async () => {
-          const collect = info => {
-            const feed = info?.watch_next_feed || [];
-            const autoplay = info?.autoplay?.video_id ? [{ type: 'Video', video_id: info.autoplay.video_id, title: info.autoplay.title, author: info.autoplay.author, thumbnails: info.autoplay.thumbnail, duration: info.autoplay.duration }] : [];
-            return [...autoplay, ...feed].map(node => videoTrack(node) || track(audioVersion(node))).filter(Boolean);
-          };
-          for (const t of collect(await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null))) append(t);
-          if (unique.length < 3) for (const t of collect(await api.getInfo(args.videoId).catch(() => null))) append(t);
-        };
-        if (musicContext) {
-          await collectMusic();
-        } else {
-          // Official autoplay follows the seed itself: Music category uses Music up-next; everything else
-          // uses YouTube's watch-next for the video.
-          const info = await api.getInfo(args.videoId, { client: 'WEB' }).catch(() => null);
-          const isMusic = info?.basic_info?.category === 'Music';
-          if (isMusic) await collectMusic();
-          else {
-            const collect = info2 => {
-              const feed = info2?.watch_next_feed || [];
-              const autoplay = info2?.autoplay?.video_id ? [{ type: 'Video', video_id: info2.autoplay.video_id, title: info2.autoplay.title, author: info2.autoplay.author, thumbnails: info2.autoplay.thumbnail, duration: info2.autoplay.duration }] : [];
-              return [...autoplay, ...feed].map(node => videoTrack(node) || track(audioVersion(node))).filter(Boolean);
-            };
-            for (const t of collect(info)) append(t);
-            if (unique.length < 3) for (const t of collect(await api.getInfo(args.videoId).catch(() => null))) append(t);
-          }
-        }
-        if (unique.length === 0) {
-          // If Music classification fails, the official watch-next is still the canonical regular context.
-          await collectWatchNext();
-        }
-        result = { tracks: unique.slice(0, 50) }; break;
-      }
-      case 'historyStatus': {
-        // Music Home never fetches the regular web Home. Ask for it once when Quick picks is
-        // missing so the app can tell a paused watch history from an empty recommendation set.
-        webHistoryPaused = false;
-        await api.getHomeFeed();
-        result = { historyPaused: webHistoryPaused }; break;
+        result = { tracks: (panel?.contents || []).map(audioVersion).filter(isMusic).map(track).filter(t => t && !seen.has(t.id.slice(3)) && seen.add(t.id.slice(3))).slice(0, 50) }; break;
       }
       case 'explore': {
         const page = await fetchBrowsePage(api, 'FEmusic_explore');
@@ -773,15 +572,7 @@ globalThis.musicCall = async (id, method, args) => {
         break;
       }
       case 'collection': {
-        // A Home album card's URL is an MPR album id even when its card kind reads
-        // "browse" or "endpoint"; the id is the authoritative signal.
-        const album = args.kind === 'album' || /^MPR/.test(args.id || '');
-        if (args.kind === 'playlist') {
-          // Regular YouTube playlist (PL...) — open via the WEB playlist endpoint.
-          const page = await api.getPlaylist(args.id);
-          result = { tracks: (page.items || []).map(videoTrack).filter(Boolean) }; break;
-        }
-        const page = album ? await api.music.getAlbum(args.id) : await api.music.getPlaylist(args.id);
+        const page = args.kind === 'album' ? await api.music.getAlbum(args.id) : await api.music.getPlaylist(args.id);
         result = { tracks: (page.contents || []).map(track).filter(Boolean) }; break;
       }
       default: throw failure('OPERATION', 'Unsupported YouTube operation.');

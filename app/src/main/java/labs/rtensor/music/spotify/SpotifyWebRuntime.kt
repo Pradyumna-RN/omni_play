@@ -93,6 +93,7 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
                 if (view !== browser) return
                 if (!playerOrigin(url)) {
                     loginObserver?.pageChanged(url.orEmpty(), true)
+                    if (loginObserver != null && SpotifySignInNavigation.spotifyLogin(url)) view.evaluateJavascript(SpotifySignInNavigation.HIDE_EMBEDDED_PROVIDERS, null)
                     if (SpotifySignInNavigation.refusedByGoogle(url)) loginObserver?.failed(SpotifySignInProblem.GOOGLE_REFUSED)
                     return
                 }
@@ -166,9 +167,6 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
         loginObserver = observer
         window?.let { host.baseContext = it }
         resumeLogin = !fresh && existing == null
-        // Adding another account starts Spotify's own form instead of silently reusing the
-        // account whose cookies are still in the shared WebView jar.
-        if (fresh) clearSpotifyCookies()
         return view().apply {
             settings.blockNetworkImage = false
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
@@ -225,51 +223,17 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
         }
     }
     private fun checkpoint() {
-        val cookie = currentCookie()
+        val cookie = CookieManager.getInstance().getCookie(PLAYER).orEmpty().split(';').map(String::trim)
+            .filter { it.startsWith("sp_dc=") || it.startsWith("sp_key=") }.joinToString("; ")
         if (cookie.contains("sp_dc=")) vault.save(JSONObject().put("cookie", cookie).toString())
         CookieManager.getInstance().flush()
-    }
-    /** The active Spotify cookie, handed to the account vault in the app process. */
-    fun currentCookie(): String = CookieManager.getInstance().getCookie(PLAYER).orEmpty().split(';').map(String::trim)
-        .filter { it.startsWith("sp_dc=") || it.startsWith("sp_key=") }.joinToString("; ")
-    private fun clearSpotifyCookies() {
-        val domain = ".spotify.com"
-        val existing = CookieManager.getInstance().getCookie(PLAYER).orEmpty().split(';').map(String::trim)
-        existing.filter { it.isNotBlank() }.forEach {
-            CookieManager.getInstance().setCookie(PLAYER, "$it; Domain=$domain; Path=/; Max-Age=0; Secure; HttpOnly")
-        }
-        CookieManager.getInstance().setCookie(PLAYER, "sp_dc=; Domain=$domain; Path=/; Max-Age=0; Secure; HttpOnly")
-        CookieManager.getInstance().setCookie(PLAYER, "sp_key=; Domain=$domain; Path=/; Max-Age=0; Secure; HttpOnly")
-        CookieManager.getInstance().flush()
-    }
-    /** Applies a saved account's cookie and reopens Spotify's catalogue with it. */
-    suspend fun switchTo(cookie: String): JSONObject = withContext(Dispatchers.Main.immediate) {
-        val clean = cookie.split(';').map(String::trim)
-            .filter { it.startsWith("sp_dc=") || it.startsWith("sp_key=") }.joinToString("; ")
-        if (!clean.contains("sp_dc=")) throw SpotifyCatalogueException("AUTH_REQUIRED")
-        close()
-        clearSpotifyCookies()
-        clean.split(';').map(String::trim).filter { it.isNotBlank() }.forEach {
-            CookieManager.getInstance().setCookie(PLAYER, "$it; Domain=.spotify.com; Path=/; Secure; HttpOnly")
-        }
-        CookieManager.getInstance().flush()
-        vault.save(JSONObject().put("cookie", clean).toString())
-        view()
-        withTimeout(35_000) {
-            while (channel == null) {
-                val pending = ready
-                try { pending.await() }
-                catch (_: PageChanged) { currentCoroutineContext().ensureActive() }
-            }
-        }
-        withTimeout(30_000) { call("profile", JSONObject()) }
     }
     /** Signs out on this phone. Returns once the cookie store has been written without Spotify's
      * session, so Android ending this process straight after cannot bring the old account back. */
     suspend fun disconnect() {
         vault.clear()
         close()
-        clearSpotifyCookies()
+        withTimeoutOrNull(5_000) { labs.rtensor.music.auth.SignInWebData.eraseAndWait() }
     }
     fun close() {
         pageGuard?.cancel()

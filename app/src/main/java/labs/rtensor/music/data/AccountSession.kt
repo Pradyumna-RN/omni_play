@@ -11,8 +11,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 data class AccountState(val connected: Boolean = false, val connecting: Boolean = false,
-    val name: String = "", val error: String? = null, val revision: Long = 0,
-    val accounts: List<ProviderAccountSummary> = emptyList(), val activeId: String = "", val defaultId: String = "")
+    val name: String = "", val error: String? = null, val revision: Long = 0)
 
 /** The YouTube web session stays in Android KeyStore-encrypted app storage. */
 class AccountSession(context: Context, prefsName: String = "youtube_account", private val keyProvider: () -> SecretKey = ::androidKey) {
@@ -31,7 +30,7 @@ class AccountSession(context: Context, prefsName: String = "youtube_account", pr
         } catch (_: Exception) { clear(); null }
     }
     @Synchronized fun save(credentials: String) {
-        require(credentials.length in 2..524_288)
+        require(credentials.length in 2..32_768)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, keyProvider())
         val sealed = byteArrayOf(1) + cipher.iv + cipher.doFinal(credentials.toByteArray(Charsets.UTF_8))

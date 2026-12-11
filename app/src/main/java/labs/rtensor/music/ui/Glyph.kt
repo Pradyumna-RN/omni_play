@@ -104,33 +104,4 @@ internal object Glyph {
         curveTo(8f, 19f, 5f, 15.5f, 5f, 11f); lineTo(5f, 6f); close()
         moveTo(9f, 12f); lineTo(11.2f, 14.2f); lineTo(15.2f, 10f)
     }
-    /** Downward arrow into a tray: save for offline. */
-    val Download = outline("Download") {
-        moveTo(8f, 7f); lineTo(12f, 11f); lineTo(16f, 7f); moveTo(12f, 11f); lineTo(12f, 19f)
-        moveTo(6f, 16f); lineTo(6f, 19f); lineTo(18f, 19f); lineTo(18f, 16f)
-    }
-    /** Plus sign: increase. */
-    val Add = outline("Add") {
-        moveTo(12f, 5f); lineTo(12f, 19f); moveTo(5f, 12f); lineTo(19f, 12f)
-    }
-    /** A video camera: the videos option is on. */
-    val Video = outline("Video") {
-        moveTo(3f, 6f); lineTo(14f, 6f); curveTo(15.1f, 6f, 16f, 6.9f, 16f, 8f); lineTo(16f, 16f)
-        curveTo(16f, 17.1f, 15.1f, 18f, 14f, 18f); lineTo(3f, 18f); close()
-        moveTo(16f, 10.5f); lineTo(20.5f, 7.5f); lineTo(20.5f, 16.5f); lineTo(16f, 13.5f); close()
-    }
-    /** Four arrows pointing outwards: enter full screen. */
-    val Fullscreen = outline("Fullscreen") {
-        moveTo(4f, 9f); lineTo(4f, 4f); lineTo(9f, 4f); moveTo(15f, 4f); lineTo(20f, 4f); lineTo(20f, 9f)
-        moveTo(20f, 15f); lineTo(20f, 20f); lineTo(15f, 20f); moveTo(9f, 20f); lineTo(4f, 20f); lineTo(4f, 15f)
-    }
-    /** Four arrows pointing inwards: leave full screen. */
-    val FullscreenExit = outline("Fullscreen exit") {
-        moveTo(4f, 10f); lineTo(10f, 10f); lineTo(10f, 4f); moveTo(14f, 4f); lineTo(14f, 10f); lineTo(20f, 10f)
-        moveTo(20f, 14f); lineTo(14f, 14f); lineTo(14f, 20f); moveTo(10f, 20f); lineTo(10f, 14f); lineTo(4f, 14f)
-    }
-    /** Minus sign: decrease. */
-    val Remove = outline("Remove") {
-        moveTo(5f, 12f); lineTo(19f, 12f)
-    }
 }

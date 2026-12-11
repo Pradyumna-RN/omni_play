@@ -64,17 +64,17 @@ internal class RadioQueue(
                 reset()
                 for (i in player.mediaItemCount - 1 downTo player.currentMediaItemIndex + 1)
                     if (player.getMediaItemAt(i).mediaMetadata.extras?.getString(GENERATED) != null) player.removeMediaItem(i)
-                request(force = true, seedTrack = seed)
+                request(force = true)
                 return
             }
         }
         request()
     }
 
-    fun request(force: Boolean = false, seedTrack: Track? = null) {
+    fun request(force: Boolean = false) {
         if (!enabled() || job?.isActive == true || player.mediaItemCount == 0 || player.mediaItemCount >= LIMIT) return
         if (!force && player.currentMediaItemIndex < player.mediaItemCount - 2) return
-        val seed = (seedTrack ?: track(player.currentMediaItem))?.takeIf { it.source == Source.YOUTUBE } ?: return
+        val seed = track(player.currentMediaItem)?.takeIf { it.source == Source.YOUTUBE } ?: return
         val key = seed.libraryKey()
         if (!tried.add(key)) return
         val version = generation

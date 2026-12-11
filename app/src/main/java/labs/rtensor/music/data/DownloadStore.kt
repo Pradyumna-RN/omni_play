@@ -4,11 +4,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** One song saved on this device for offline playback. [smart] is true when Smart Downloads chose it, so the two can stay apart on screen. */
-data class DownloadedSong(val track: Track, val fileName: String, val bytes: Long, val savedAt: Long, val smart: Boolean = false) {
-    fun json(): JSONObject = JSONObject().put("track", track.json()).put("file", fileName).put("bytes", bytes).put("at", savedAt).put("smart", smart)
+/** One song saved on this device for offline playback. */
+data class DownloadedSong(val track: Track, val fileName: String, val bytes: Long, val savedAt: Long) {
+    fun json(): JSONObject = JSONObject().put("track", track.json()).put("file", fileName).put("bytes", bytes).put("at", savedAt)
     companion object {
-        fun parse(o: JSONObject) = DownloadedSong(Track.fromJson(o.getJSONObject("track")), o.getString("file"), o.optLong("bytes"), o.optLong("at"), o.optBoolean("smart", false))
+        fun parse(o: JSONObject) = DownloadedSong(Track.fromJson(o.getJSONObject("track")), o.getString("file"), o.optLong("bytes"), o.optLong("at"))
     }
 }
 
@@ -32,8 +32,8 @@ class DownloadStore(private val directory: File) {
     fun partFile(track: Track): File = File(directory.also { it.mkdirs() }, "${safeName(track)}.part")
     fun finalFile(track: Track, extension: String): File = File(directory.also { it.mkdirs() }, "${safeName(track)}.$extension")
 
-    @Synchronized fun commit(track: Track, file: File, smart: Boolean = false) {
-        songs = songs + (track.libraryKey() to DownloadedSong(track.copy(playlistItemId = ""), file.name, file.length(), System.currentTimeMillis(), smart))
+    @Synchronized fun commit(track: Track, file: File) {
+        songs = songs + (track.libraryKey() to DownloadedSong(track.copy(playlistItemId = ""), file.name, file.length(), System.currentTimeMillis()))
         persist()
     }
 
@@ -61,18 +61,8 @@ class DownloadStore(private val directory: File) {
     private fun load(): Map<String, DownloadedSong> = runCatching {
         if (!index.exists()) return emptyMap()
         val array = JSONArray(index.readText())
-        (0 until array.length()).mapNotNull { i ->
-            runCatching {
-                val entry = array.getJSONObject(i)
-                // Songs stored before Song/Video was distinguishable have no music flag. Demote them to
-                // manual downloads instead of deleting them: they stay playable offline but never count as
-                // Smart downloads. Stored with a known flag (this build) they keep their provenance.
-                val hasMusicFlag = entry.getJSONObject("track").has("music")
-                DownloadedSong(Track.fromJson(entry.getJSONObject("track")), entry.getString("file"), entry.optLong("bytes"), entry.optLong("at"),
-                    smart = hasMusicFlag && entry.optBoolean("smart", false))
-            }.getOrNull()
-        }
-        .filter { File(directory, it.fileName).isFile }.associateBy { it.track.libraryKey() }
+        (0 until array.length()).mapNotNull { runCatching { DownloadedSong.parse(array.getJSONObject(it)) }.getOrNull() }
+            .filter { File(directory, it.fileName).isFile }.associateBy { it.track.libraryKey() }
     }.getOrDefault(emptyMap())
 
     companion object {

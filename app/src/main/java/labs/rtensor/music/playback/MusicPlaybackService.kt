@@ -23,7 +23,6 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
@@ -49,7 +48,7 @@ class MusicPlaybackService : MediaLibraryService() {
     private var preloadJob: Job? = null
     private var preloadKey: String? = null
     private val paths = PlaybackPaths()
-    private data class CachedAudio(val audio: ResolvedAudio, val createdAt: Long, val mode: Int)
+    private data class CachedAudio(val audio: ResolvedAudio, val createdAt: Long)
     private val resolvedStreams = java.util.Collections.synchronizedMap(
         object : LinkedHashMap<String, CachedAudio>(32, .75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedAudio>) = size > 32
@@ -59,9 +58,6 @@ class MusicPlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         setMediaNotificationProvider(PlayerNotification(this))
-        val videoLibrary = labs.rtensor.music.data.LibraryStore(this)
-        val videoEnabled = { videoLibrary.videoPlayback &&
-            videoLibrary.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.YOUTUBE_VIDEO }
         val youtube = YouTubeSource(this)
         val spotifyMatches = labs.rtensor.music.spotify.SpotifyTrackMatcher.get(this)
         val http = PlaybackDataSource.httpFactory()
@@ -71,19 +67,14 @@ class MusicPlaybackService : MediaLibraryService() {
                 // Media3 calls this on its loading thread, never the UI/audio-render thread.
                 // Resolve only the item about to play, so a long queue cannot expire in advance.
                 val cacheKey = spec.key ?: catalogueUrl
-                // -1 closes the video route; otherwise the requested height is part of what was resolved.
-                val wantsVideo = videoEnabled()
-                val mode = if (wantsVideo) videoLibrary.videoQuality else -1
-                // A video item is re-resolved when its quality changes, so a seek never reuses another picture.
-                val required = paths.format(cacheKey).takeIf { spec.position > 0 && !wantsVideo }
+                val required = paths.format(cacheKey).takeIf { spec.position > 0 }
                 val now = android.os.SystemClock.elapsedRealtime()
-                val cached = resolvedStreams[cacheKey]?.takeIf { it.mode == mode && (required == null || (it.audio.formatId == required.formatId && it.audio.mimeType == required.mimeType && it.audio.contentLength == required.contentLength)) && it.audio.playbackPath !in paths.rejected(cacheKey) && now - it.createdAt < 600_000 && (Uri.parse(it.audio.url).getQueryParameter("expire")?.toLongOrNull()?.let { expiry -> expiry * 1000 - System.currentTimeMillis() > 60_000 } ?: true) }
+                val cached = resolvedStreams[cacheKey]?.takeIf { (required == null || (it.audio.formatId == required.formatId && it.audio.mimeType == required.mimeType && it.audio.contentLength == required.contentLength)) && it.audio.playbackPath !in paths.rejected(cacheKey) && now - it.createdAt < 600_000 && (Uri.parse(it.audio.url).getQueryParameter("expire")?.toLongOrNull()?.let { expiry -> expiry * 1000 - System.currentTimeMillis() > 60_000 } ?: true) }
                 val audio = cached?.audio ?: try {
-                    runBlocking { (if (wantsVideo) youtube.resolveVideo(Track(catalogueUrl, "", "", catalogueUrl), rejectedPaths = paths.rejected(cacheKey), requiredFormat = required, maxHeight = videoLibrary.videoQuality)
-                            else youtube.resolve(Track(catalogueUrl, "", "", catalogueUrl), rejectedPaths = paths.rejected(cacheKey), requiredFormat = required)) }.also {
-                        resolvedStreams[cacheKey] = CachedAudio(it, now, mode)
+                    runBlocking { youtube.resolve(Track(catalogueUrl, "", "", catalogueUrl), rejectedPaths = paths.rejected(cacheKey), requiredFormat = required) }.also {
+                        resolvedStreams[cacheKey] = CachedAudio(it, now)
                     }
-                } catch (e: Exception) { throw IOException("YouTube playback resolution failed", e) }
+                } catch (e: Exception) { throw IOException("YouTube audio resolution failed", e) }
                 if (required != null && (audio.formatId != required.formatId || audio.mimeType != required.mimeType || audio.contentLength != required.contentLength))
                     throw IOException("The audio representation changed during a seek")
                 paths.record(cacheKey, audio.playbackPath)
@@ -111,23 +102,6 @@ class MusicPlaybackService : MediaLibraryService() {
         val cachedData = CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(data)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         val sources = PlaybackSources.get(this)
-        // Above 720p YouTube serves split streams, so an HD picture is a video-only source
-        // merged with an audio-only one. Each half gets its own resolver: the URL, headers and
-        // byte length are already known, so nothing is looked up again per range request.
-        fun hdData(stream: ResolvedAudio): DataSource.Factory {
-            val resolver = ResolvingDataSource.Factory(
-                DefaultDataSource.Factory(this, DataSource.Factory { GoogleVideoDataSource(http.createDataSource()) })
-            ) { spec -> spec.withUri(Uri.parse(stream.url)).withAdditionalHeaders(stream.headers)
-                .buildUpon().setCustomData(stream).build() }
-            return DataSource.Factory { PlaybackDataSource(resolver.createDataSource()) { _, _ -> } }
-        }
-        fun hdSource(item: MediaItem, stream: ResolvedAudio, id: String): MediaSource =
-            DefaultMediaSourceFactory(hdData(stream)).createMediaSource(item.buildUpon()
-                .setMediaId(id).setUri(stream.url).setMimeType(stream.mimeType).setCustomCacheKey(null).build())
-        val mergeHd: (MediaItem, ResolvedAudio, ResolvedAudio) -> MediaSource = { item, video, audio ->
-            android.util.Log.i("HUM_HD", "Video pair: v itag=${video.formatId} ${video.mimeType} clen=${video.contentLength}; a itag=${audio.formatId} ${audio.mimeType}")
-            MergingMediaSource(hdSource(item, video, item.mediaId + ":hdv"), hdSource(item, audio, item.mediaId + ":hda"))
-        }
         // Account-server authorization is never attached to a returned CDN URL.
         // Adaptive segments use their own URLs, without an item-wide cache key.
         val remoteData = DefaultDataSource.Factory(this, PlaybackDataSource.httpFactory().setConnectTimeoutMs(8_000).setReadTimeoutMs(10_000))
@@ -147,15 +121,10 @@ class MusicPlaybackService : MediaLibraryService() {
                     .setAudioProcessors(AudioPipeline.processors())
                     .build()
         }
-        // The YouTube source plays video by default; the in-player toggle can make it audio-only.
         val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(ProviderMediaSourceFactory(DefaultMediaSourceFactory(cachedData), remoteFactory, sources,
                 offline = labs.rtensor.music.data.Downloads.get(this)::offlineUri, local = DefaultMediaSourceFactory(this),
-                resolveCatalogue = spotifyMatches::resolve,
-                // Auto and 1080p both take the HD pair, capped at 1080; smaller choices stay muxed.
-                hd = { videoEnabled() && videoLibrary.videoQuality.let { it == 0 || it >= 1080 } },
-                maxHd = { if (videoLibrary.videoQuality > 0) videoLibrary.videoQuality else 1080 },
-                resolveHd = { t, height -> youtube.resolveVideoPair(t, maxHeight = height) }, mergeHd = mergeHd))
+                resolveCatalogue = spotifyMatches::resolve))
             // A deeper forward buffer (as in open-source YouTube Music players) rides out
             // slow media-server ranges; 50 s of audio is well under 1 MB.
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 50_000, 750, 2_000)
@@ -172,9 +141,6 @@ class MusicPlaybackService : MediaLibraryService() {
                 }
             }
             .build()
-        // YouTube video: pause on the exact last frame of each item instead of rolling into the
-        // next one, so the "Up next" screen always opens before anything of the next video plays.
-        player.pauseAtEndOfMediaItems = videoEnabled()
         fun tryNextConnectedSource(key: String): Boolean {
             val item = player.currentMediaItem ?: return false
             if (item.localConfiguration?.customCacheKey != key) return false
@@ -202,6 +168,20 @@ class MusicPlaybackService : MediaLibraryService() {
             }
         })
         var confirmedKey: String? = null
+        // Songs played here join the signed-in account's YouTube Music history ("Listen again"), unless the
+        // user turned listening history off. Reporting is best effort and never affects playback.
+        val historyStore = labs.rtensor.music.data.LibraryStore(this)
+        fun reportToYouTube(videoId: String, seconds: Double) {
+            if (!historyStore.trackHistory) return
+            preloadScope.launch {
+                try { youtube.reportPlayback(videoId, seconds) }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { /* Optional; playback is unaffected. */ }
+            }
+        }
+        fun reportProgress(item: MediaItem?, positionMs: Long) {
+            val videoId = item?.localConfiguration?.uri?.toString()?.let(YouTubeLink::normalize)?.substringAfter("?v=") ?: return
+            if (positionMs >= 5_000) reportToYouTube(videoId, positionMs / 1000.0)
+        }
         fun confirmPlaying() {
             if (!player.isPlaying) return
             val config = player.currentMediaItem?.localConfiguration ?: return
@@ -210,10 +190,12 @@ class MusicPlaybackService : MediaLibraryService() {
             if (key == confirmedKey || path in paths.rejected(key)) return
             val canonical = YouTubeLink.normalize(config.uri.toString()) ?: return
             confirmedKey = key
+            val videoId = canonical.substringAfter("?v=")
             preloadScope.launch {
-                try { youtube.confirmPlayback(canonical.substringAfter("?v="), path) }
+                try { youtube.confirmPlayback(videoId, path) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { /* Playback remains independent of preference hints. */ }
             }
+            reportToYouTube(videoId, 0.0)
         }
         player.addListener(object : androidx.media3.common.Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
@@ -221,10 +203,15 @@ class MusicPlaybackService : MediaLibraryService() {
                 AudioPipeline.reportFailure(error)
                 player.currentMediaItem?.localConfiguration?.customCacheKey?.let(::tryNextConnectedSource)
             }
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { AudioPipeline.clearReport(); confirmPlaying(); player.pauseAtEndOfMediaItems = videoEnabled() }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { AudioPipeline.clearReport(); confirmPlaying() }
+            override fun onPositionDiscontinuity(oldPosition: androidx.media3.common.Player.PositionInfo, newPosition: androidx.media3.common.Player.PositionInfo, reason: Int) {
+                // A song ended or was skipped: tell YouTube how much of it was heard.
+                if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_AUTO_TRANSITION || reason == androidx.media3.common.Player.DISCONTINUITY_REASON_SKIP)
+                    reportProgress(oldPosition.mediaItem, oldPosition.positionMs)
+            }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying && confirmedKey != null) reportProgress(player.currentMediaItem, player.currentPosition)
                 confirmPlaying()
-                player.pauseAtEndOfMediaItems = videoEnabled()
                 if (!isPlaying || !player.hasNextMediaItem()) return
                 val nextItem = player.getMediaItemAt(player.nextMediaItemIndex)
                 val next = nextItem.localConfiguration ?: return
@@ -247,7 +234,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         }
                         val playbackUrl = url ?: spotifyMatches.resolve(checkNotNull(catalogueTrack)).url
                         val audio = youtube.resolve(Track(playbackUrl, "", "", playbackUrl), background = true)
-                        if (audio.playbackPath !in paths.rejected(key)) resolvedStreams[key] = CachedAudio(audio, android.os.SystemClock.elapsedRealtime(), -1)
+                        if (audio.playbackPath !in paths.rejected(key)) resolvedStreams[key] = CachedAudio(audio, android.os.SystemClock.elapsedRealtime())
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Resolve normally on selection. */ }
                 }
             }

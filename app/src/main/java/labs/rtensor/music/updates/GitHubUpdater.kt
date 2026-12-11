@@ -106,6 +106,7 @@ class GitHubUpdater(private val context: Context) {
         fun checksumFor(text: String, name: String): String? = text.lineSequence().mapNotNull {
             Regex("^([A-Fa-f0-9]{64})\\s+\\*?([A-Za-z0-9._-]+)$").matchEntire(it.trim())
         }.firstOrNull { it.groupValues[2] == name }?.groupValues?.get(1)?.lowercase()
+
         private val APK_NAMES = listOf("Hum.apk", "music-debug.apk", "music-release.apk")
 
         fun selectRelease(releases: JSONArray, installed: String): AppRelease? {

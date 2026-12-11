@@ -2,26 +2,6 @@
 
 All notable changes to Hum. Newest first. Every release adds an entry here and uses the same text as its GitHub release notes.
 
-## 0.4.0-beta.14 (versionCode 58)
-
-### Fixed
-- Accounts no longer swap channel names when you sign in or switch profiles: the name now follows the session that was actually verified.
-- The video source's All tab stays selected when YouTube returns an empty Home instead of snapping back to Music.
-- When an account has paused its YouTube watch history, Home now explains why Quick picks, tabs and videos are missing and offers to open YouTube's history settings. YouTube itself sends an empty Home in that state.
-
-## 0.4.0-beta.13 (versionCode 57)
-
-### Fixed
-- YouTube Music Home keeps YouTube's own shelves in place, including Quick picks, instead of hiding them because their songs also appear in your local listening history.
-- The video source keeps its All / Music / other tabs when YouTube's default Music page leaves the chip bar out; the tabs now come from the general Home feed as a fallback.
-
-## 0.4.0-beta.12 (versionCode 56)
-
-### Fixed
-- Adding a second YouTube account no longer replaces the first when both channels have the same display name.
-- Listening history, the last-played song and the car's Home shelf are now kept separately for each signed-in YouTube account. Existing history moves to the account that is signed in when you update.
-- Switching accounts now swaps history, Home picks and playlists instead of showing the previous account's data.
-
 ## 0.4.0-beta.10 (versionCode 54)
 
 ### Changed

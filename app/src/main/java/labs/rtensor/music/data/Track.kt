@@ -16,8 +16,6 @@ data class Track(
     val spotifyId: String = "",
     /** YouTube playlist occurrence; never part of the recording/cache identity. */
     val playlistItemId: String = "",
-    /** True for music (YouTube Music automix, Spotify, music search). False for regular YouTube videos. */
-    val isMusic: Boolean = true,
 ) {
     /** Imports of the same document share an identity even if an older build used another id. */
     fun libraryKey(): String = if (source == Source.LOCAL) "local:$url" else if (spotifyId.isNotBlank()) "spotify:$spotifyId" else id.removePrefix("yt:")
@@ -28,7 +26,6 @@ data class Track(
         put("source", source.name)
         if (spotifyId.isNotBlank()) put("spotifyId", spotifyId)
         if (playlistItemId.isNotBlank()) put("playlistItemId", playlistItemId)
-        put("music", isMusic)
     }
 
     companion object {
@@ -41,9 +38,6 @@ data class Track(
             source = runCatching { Source.valueOf(o.optString("source")) }.getOrDefault(Source.YOUTUBE),
             spotifyId = o.optString("spotifyId").takeIf { it.matches(SpotifyId) }.orEmpty(),
             playlistItemId = o.optString("playlistItemId"),
-            // Legacy tracks saved before Smart Downloads distinguished songs from videos have no
-            // `music` key; they are treated as not music. Everything written by this build carries the flag explicitly.
-            isMusic = o.optBoolean("music", false),
         )
     }
 }
